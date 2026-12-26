@@ -64,6 +64,10 @@ private:
     float detectedFrequency = 0.0f;
     float smoothedFrequency = 0.0f;
 
+    // Input signal detection
+    float inputEnvelope = 0.0f;
+    bool inputIsActive = false;
+
     std::array<ChannelState, 2> channelState{};
 
     double hostSampleRate = 48000.0;
