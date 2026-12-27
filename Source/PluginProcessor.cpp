@@ -157,7 +157,7 @@ Ringmod2AudioProcessor::createParameterLayout()
         "Frequency",
         frequencyRange,
         440.0f,
-        juce::AudioParameterFloatAttributes().withLabel("Hz")));
+        juce::AudioParameterFloatAttributes()));
 
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ "mix", 1 },

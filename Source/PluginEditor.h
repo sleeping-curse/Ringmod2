@@ -20,6 +20,8 @@ private:
 
     // Main controls
     juce::Slider frequencySlider;
+    juce::ComboBox frequencyNoteSelector;
+    bool selectingFrequencyNote = false;
     juce::Slider mixSlider;
     juce::Slider levelSlider;
     juce::Slider ratioSlider;
@@ -35,6 +37,7 @@ private:
 
     // Labels
     juce::Label frequencyLabel;
+    juce::Label frequencyNoteLabel;
     juce::Label mixLabel;
     juce::Label levelLabel;
     juce::Label ratioLabel;
@@ -72,6 +75,9 @@ private:
     std::unique_ptr<ButtonAttachment> pitchTrackingAttachment;
 
     // UI update
+    void populateFrequencyNoteSelector();
+    void onFrequencyNoteSelected();
+    void updateFrequencyNoteLabel();
     void timerCallback() override;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(

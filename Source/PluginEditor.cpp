@@ -1,5 +1,6 @@
 
 #include "PluginEditor.h"
+#include <cmath>
 
 namespace
 {
@@ -77,13 +78,16 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupSlider(glideSlider);
     setupSlider(shapeSlider);
 
-    frequencySlider.setNumDecimalPlacesToDisplay(1);
     
-    frequencySlider.textFromValueFunction =
-        [](double value)
-        {
-            return juce::String(value, 1) + " Hz";
-        };
+    frequencySlider.setTextBoxStyle(
+        juce::Slider::NoTextBox, false, 0, 0);
+
+    frequencyNoteLabel.setJustificationType(
+        juce::Justification::centred);
+
+    frequencyNoteLabel.setColour(
+        juce::Label::textColourId,
+        juce::Colour(textColour));
     mixSlider.setTextValueSuffix(" %");
     levelSlider.setTextValueSuffix(" dB");
     shapeSlider.setTextValueSuffix(" %");
@@ -156,6 +160,15 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
         juce::Colour(accentColour));
 
     addAndMakeVisible(frequencySlider);
+    addAndMakeVisible(frequencyNoteSelector);
+    populateFrequencyNoteSelector();
+    frequencyNoteSelector.onChange = [this]
+        {
+            onFrequencyNoteSelected();
+        };
+    frequencyNoteSelector.setSelectedId(
+        97, juce::dontSendNotification);
+    addAndMakeVisible(frequencyNoteLabel);
     addAndMakeVisible(mixSlider);
     addAndMakeVisible(levelSlider);
     addAndMakeVisible(ratioSlider);
@@ -178,6 +191,20 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     frequencyAttachment =
         std::make_unique<SliderAttachment>(
             audioProcessor.parameters, "frequency", frequencySlider);
+
+    frequencySlider.onValueChange = [this]
+        {
+            updateFrequencyNoteLabel();
+
+            if (!selectingFrequencyNote &&
+                frequencyNoteSelector.getSelectedId() != 97)
+            {
+                frequencyNoteSelector.setSelectedId(
+                    97, juce::dontSendNotification);
+            }
+        };
+
+    updateFrequencyNoteLabel();
 
     mixAttachment =
         std::make_unique<SliderAttachment>(
@@ -320,7 +347,67 @@ Ringmod2AudioProcessorEditor::~Ringmod2AudioProcessorEditor()
 {
     stopTimer();
 }
+void Ringmod2AudioProcessorEditor::updateFrequencyNoteLabel()
+{
+    const double hz = frequencySlider.getValue();
 
+    if (hz <= 0.0)
+        return;
+
+    const double midi = 69.0 + 12.0 * std::log2(hz / 440.0);
+    const int nearest = juce::roundToInt(midi);
+    const int cents = juce::roundToInt((midi - nearest) * 100.0);
+
+    static const char* names[] = {
+        "C", "C#", "D", "D#", "E", "F",
+        "F#", "G", "G#", "A", "A#", "B"
+    };
+
+    juce::String text =
+        juce::String(names[nearest % 12])
+        + juce::String(nearest / 12 - 1);
+
+    if (cents != 0)
+        text << (cents > 0 ? " +" : " ") << cents << " cents";
+
+    frequencyNoteLabel.setText(
+        text, juce::dontSendNotification);
+}
+void Ringmod2AudioProcessorEditor::populateFrequencyNoteSelector()
+{
+    static const char* names[] = {
+        "C", "C#", "D", "D#", "E", "F",
+        "F#", "G", "G#", "A", "A#", "B"
+    };
+
+    frequencyNoteSelector.clear();
+
+    // E0 (MIDI 16) to D#8 (MIDI 111)
+    for (int midi = 16; midi <= 111; ++midi)
+    {
+        const int note = midi % 12;
+        const int octave = midi / 12 - 1;
+        const juce::String label =
+            juce::String(names[note]) + juce::String(octave);
+
+        frequencyNoteSelector.addItem(label, midi - 15);
+    }
+    frequencyNoteSelector.addItem("Custom", 97);
+}
+void Ringmod2AudioProcessorEditor::onFrequencyNoteSelected()
+{
+    const int selectedId = frequencyNoteSelector.getSelectedId();
+
+    if (selectedId <= 0 || selectedId == 97)
+        return;
+
+    const int midi = selectedId + 15;
+    const double hz = 440.0 * std::pow(2.0, (midi - 69) / 12.0);
+
+    selectingFrequencyNote = true;
+    frequencySlider.setValue(hz, juce::sendNotificationSync);
+    selectingFrequencyNote = false;
+}
 //==============================================================================
 void Ringmod2AudioProcessorEditor::timerCallback()
 {
@@ -414,6 +501,12 @@ void Ringmod2AudioProcessorEditor::resized()
 
     frequencySlider.setBounds(
         10, top + 25, width - 20, 140);
+
+    frequencyNoteLabel.setBounds(
+        10, top + 165, width - 20, 25);
+
+    frequencyNoteSelector.setBounds(
+        10, top + 192, width - 20, 28);
 
     mixSlider.setBounds(
         width + 10, top + 25, width - 20, 140);
