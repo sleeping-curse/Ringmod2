@@ -36,23 +36,72 @@ namespace
 
         return 4.0f * x - 4.0f;
     }
-
-    // Shape: 0.0 = sine, 1.0 = triangle.
-    float ringModCarrier(uint32_t phase, float shape)
+    float polyBlep(float t, float dt)
     {
-        const float sine = ringModSine(phase);
+        if (dt <= 0.0f)
+            return 0.0f;
 
-        if (shape <= 0.0f)
-            return sine;
+        if (t < dt)
+        {
+            t /= dt;
+            return t + t - t * t - 1.0f;
+        }
 
-        const float triangle = ringModTriangle(phase);
+        if (t > 1.0f - dt)
+        {
+            t = (t - 1.0f) / dt;
+            return t * t + t + t + 1.0f;
+        }
 
-        if (shape >= 1.0f)
-            return triangle;
-
-        return sine + shape * (triangle - sine);
+        return 0.0f;
     }
 
+    // Partial ratios of the inharmonic cluster at 100% spread.
+    constexpr float clusterRatios[] =
+    {
+        1.0f, 1.414f, 1.732f, 2.236f, 2.757f, 3.317f,
+        3.873f, 4.583f, 5.196f, 5.831f, 6.481f, 7.211f
+    };
+
+    // FM: maximum phase deviation in cycles (8 radians).
+    constexpr float maxFmCycles = 1.2732395f;
+
+    float clusterRatio(int index, float spread)
+    {
+        return 1.0f + spread * (clusterRatios[index] - 1.0f);
+    }
+
+    uint32_t scaledIncrement(float increment, float ratio)
+    {
+        return static_cast<uint32_t>(static_cast<uint64_t>(increment * ratio));
+    }
+
+    // Phase distortion, identical on both half cycles so it adds no DC.
+    float distortedSine(uint32_t phase, float amount)
+    {
+        const uint32_t half = phase & 0x80000000u;
+        const float x = static_cast<float>(phase & 0x7fffffffu) * inverseTwo31;
+        const float knee = 0.5f - 0.46f * amount;
+
+        const float warped = x < knee
+            ? 0.5f * x / knee
+            : 0.5f + 0.5f * (x - knee) / (1.0f - knee);
+
+        const float limited = juce::jlimit(0.0f, 0.999999f, warped);
+
+        return ringModSine(half + static_cast<uint32_t>(limited * 2147483648.0f));
+    }
+
+    float fmSine(uint32_t phase, uint32_t modulatorPhase, float depth)
+    {
+        const float offset =
+            ringModSine(modulatorPhase) * depth * maxFmCycles;
+
+        return ringModSine(phase + static_cast<uint32_t>(
+            static_cast<int64_t>(offset * twoTo32)));
+    }
+
+   
     float flushState(float value)
     {
         return (std::abs(value) < 1.0e-20f || std::abs(value) > 16.0f)
@@ -80,55 +129,53 @@ namespace
         if (maxTau <= minTau)
             return 0.0f;
 
-        std::array<float, 1024> difference{};
-
-        for (int tau = 1; tau <= maxTau; ++tau)
-        {
-            float sum = 0.0f;
-
-            for (int i = 0; i < size / 2; ++i)
-            {
-                const float delta = samples[i] - samples[i + tau];
-                sum += delta * delta;
-            }
-
-            difference[static_cast<size_t>(tau)] = sum;
-        }
-
         float runningSum = 0.0f;
-
-        for (int tau = 1; tau <= maxTau; ++tau)
-        {
-            runningSum += difference[static_cast<size_t>(tau)];
-
-            difference[static_cast<size_t>(tau)] =
-                difference[static_cast<size_t>(tau)] * tau
-                / juce::jmax(runningSum, 1.0e-12f);
-        }
-
+        float value = 0.0f;
         int selectedTau = 0;
 
-        for (int tau = minTau; tau <= maxTau; ++tau)
+        for (int tau = 1; tau <= maxTau; ++tau)
         {
-            if (difference[static_cast<size_t>(tau)] < threshold)
-            {
-                while (tau + 1 <= maxTau
-                    && difference[static_cast<size_t>(tau + 1)]
-                    < difference[static_cast<size_t>(tau)])
-                {
-                    ++tau;
-                }
+            // Independent partial sums let the CPU run them in parallel.
+            float acc[8] = {};
 
+            for (int i = 0; i + 8 <= size / 2; i += 8)
+            {
+                for (int j = 0; j < 8; ++j)
+                {
+                    const float delta = samples[i + j] - samples[i + j + tau];
+                    acc[j] += delta * delta;
+                }
+            }
+
+            const float sum = ((acc[0] + acc[1]) + (acc[2] + acc[3]))
+                + ((acc[4] + acc[5]) + (acc[6] + acc[7]));
+
+            runningSum += sum;
+
+            const float normalised =
+                sum * tau / juce::jmax(runningSum, 1.0e-12f);
+
+            if (selectedTau == 0)
+            {
+                if (tau >= minTau && normalised < threshold)
+                {
+                    selectedTau = tau;
+                    value = normalised;
+                }
+            }
+            else if (normalised < value)
+            {
                 selectedTau = tau;
-                break;
+                value = normalised;
+            }
+            else
+            {
+                break; // bottom of the first valid dip: nothing left to search
             }
         }
 
         if (selectedTau == 0)
             return 0.0f;
-
-        const float value =
-            difference[static_cast<size_t>(selectedTau)];
 
         confidence = juce::jlimit(0.0f, 1.0f, 1.0f - value);
 
@@ -194,6 +241,44 @@ Ringmod2AudioProcessor::createParameterLayout()
         0.0f,
         juce::AudioParameterFloatAttributes().withLabel("ms")));
 
+    juce::NormalisableRange<float> fmRange(1.0f, 5000.0f, 0.1f);
+    fmRange.setSkewForCentre(200.0f);
+
+    juce::NormalisableRange<float> detuneRange(0.0f, 1200.0f, 0.1f);
+    detuneRange.setSkewForCentre(50.0f);
+
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        const juce::String id = slot == 0 ? "a" : "b";
+        const juce::String name = slot == 0 ? "A " : "B ";
+
+        auto addFloat = [&](const char* suffix, const char* label,
+            juce::NormalisableRange<float> range,
+            float defaultValue, const char* unit)
+            {
+                layout.add(std::make_unique<juce::AudioParameterFloat>(
+                    juce::ParameterID{ id + suffix, 2 }, name + label,
+                    range, defaultValue,
+                    juce::AudioParameterFloatAttributes().withLabel(unit)));
+            };
+
+        layout.add(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID{ slot == 0 ? "genA" : "genB", 2 },
+            slot == 0 ? "Generator A" : "Generator B",
+            getGeneratorNames(),
+            slot == 0 ? sine : triangle));
+
+        layout.add(std::make_unique<juce::AudioParameterInt>(
+            juce::ParameterID{ id + "Partials", 2 }, name + "Partials",
+            2, maxPartials, 6));
+
+        addFloat("Spread", "Spread", { 0.0f, 100.0f, 0.1f }, 35.0f, "%");
+        addFloat("FmFreq", "FM Frequency", fmRange, 170.0f, "Hz");
+        addFloat("FmDepth", "FM Depth", { 0.0f, 100.0f, 0.1f }, 35.0f, "%");
+        addFloat("PdAmount", "PD Amount", { 0.0f, 100.0f, 0.1f }, 50.0f, "%");
+        addFloat("Detune", "Detune", detuneRange, 25.0f, "ct");
+    }
+
     return layout;
 }
 
@@ -213,6 +298,153 @@ Ringmod2AudioProcessor::Ringmod2AudioProcessor()
     : parameters(*this, nullptr, "PARAMETERS", createParameterLayout())
 #endif
 {
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        const juce::String id = slot == 0 ? "a" : "b";
+        auto& p = generatorParameters[static_cast<size_t>(slot)];
+        auto get = [this](const juce::String& paramId)
+            {
+                return parameters.getRawParameterValue(paramId);
+            };
+
+        p.type = get(slot == 0 ? "genA" : "genB");
+        p.partials = get(id + "Partials");
+        p.spread = get(id + "Spread");
+        p.fmHz = get(id + "FmFreq");
+        p.fmDepth = get(id + "FmDepth");
+        p.pdAmount = get(id + "PdAmount");
+        p.detune = get(id + "Detune");
+    }
+}
+
+//==============================================================================
+juce::StringArray Ringmod2AudioProcessor::getGeneratorNames()
+{
+    return { "Sine", "Triangle", "Inharmonic Cluster", "FM",
+             "Phase Distortion", "Dual Carrier", "Square", "Sawtooth" };
+}
+
+Ringmod2AudioProcessor::GeneratorSettings
+Ringmod2AudioProcessor::getGeneratorSettings(int slot) const
+{
+    const auto& p = generatorParameters[static_cast<size_t>(slot)];
+
+    GeneratorSettings s;
+    s.type = juce::roundToInt(p.type->load());
+    s.partials = juce::roundToInt(p.partials->load());
+    s.spread = p.spread->load() * 0.01f;
+    s.fmHz = p.fmHz->load();
+    s.fmDepth = p.fmDepth->load() * 0.01f;
+    s.pdAmount = p.pdAmount->load() * 0.01f;
+    s.detuneCents = p.detune->load();
+    return s;
+}
+
+float Ringmod2AudioProcessor::renderGenerator(
+    int type, GeneratorState& state, float phaseIncrement)
+{
+    switch (type)
+    {
+    case triangle:
+        return ringModTriangle(state.phase);
+
+    case square:
+    {
+        const float t = static_cast<float>(state.phase) / twoTo32;
+        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
+
+        float value = (t < 0.5f) ? 1.0f : -1.0f;
+        value += polyBlep(t, dt);
+        value -= polyBlep(std::fmod(t + 0.5f, 1.0f), dt);
+        return value;
+    }
+
+    case sawtooth:
+    {
+        const float t = static_cast<float>(state.phase) / twoTo32;
+        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
+
+        return 2.0f * t - 1.0f - polyBlep(t, dt);
+    }
+
+    case fm:
+        return fmSine(state.phase, state.modulatorPhase,
+            state.fmDepth);
+
+    case phaseDistortion:
+        return distortedSine(state.phase, state.pdAmount);
+
+    case dualCarrier:
+        return 0.5f * (ringModSine(state.phase)
+            + ringModSine(state.secondPhase));
+
+    case cluster:
+    {
+        float sum = 0.0f;
+        float power = 0.0f;
+
+        for (size_t n = 0; n < state.partialPhase.size(); ++n)
+        {
+            const float g = state.partialGain[n];
+            sum += g * ringModSine(state.partialPhase[n]);
+            power += g * g;
+        }
+
+        return sum / std::sqrt(juce::jmax(1.0f, power));
+    }
+
+    default:
+        return ringModSine(state.phase);
+    }
+}
+
+float Ringmod2AudioProcessor::previewSample(
+    const GeneratorSettings& s, double cycles, double carrierHz)
+{
+    auto toPhase = [](double value)
+        {
+            return static_cast<uint32_t>(
+                (value - std::floor(value)) * 4294967295.0);
+        };
+
+    const uint32_t phase = toPhase(cycles);
+
+    switch (s.type)
+    {
+    case triangle:
+        return ringModTriangle(phase);
+
+    case square:
+        return (phase < 0x80000000u) ? 1.0f : -1.0f;
+
+    case sawtooth:
+        return 2.0f * (static_cast<float>(phase) / twoTo32) - 1.0f;
+
+    case phaseDistortion:
+        return distortedSine(phase, s.pdAmount);
+
+    case fm:
+        return fmSine(phase,
+            toPhase(cycles * s.fmHz / juce::jmax(1.0, carrierHz)),
+            s.fmDepth);
+
+    case dualCarrier:
+        return 0.5f * (ringModSine(phase) + ringModSine(toPhase(
+            cycles * std::pow(2.0, s.detuneCents / 1200.0))));
+
+    case cluster:
+    {
+        float sum = 0.0f;
+
+        for (int n = 0; n < s.partials; ++n)
+            sum += ringModSine(toPhase(cycles * clusterRatio(n, s.spread)));
+
+        return sum / std::sqrt(static_cast<float>(juce::jmax(1, s.partials)));
+    }
+
+    default:
+        return ringModSine(phase);
+    }
 }
 
 const juce::String Ringmod2AudioProcessor::getName() const
@@ -296,8 +528,12 @@ void Ringmod2AudioProcessor::prepareToPlay(
         -2.0f * juce::MathConstants<float>::pi * 10.0f
         / static_cast<float>(hostSampleRate));
 
+    fadeStep = 1.0f / (0.010f * static_cast<float>(hostSampleRate));
+
     for (auto& state : channelState)
+    {
         state = {};
+    }
 }
 
 void Ringmod2AudioProcessor::releaseResources()
@@ -343,6 +579,9 @@ void Ringmod2AudioProcessor::processBlock(
     const float glideMs =
         parameters.getRawParameterValue("glide")->load();
 
+    const bool analysisNeeded =
+        parameters.getRawParameterValue("pitchTracking")->load() > 0.5f;
+
     // Feed pitch tracker with mono input before ring modulation.
     for (int i = 0; i < numSamples; ++i)
     {
@@ -369,6 +608,9 @@ void Ringmod2AudioProcessor::processBlock(
             && pitchSamplesSinceAnalysis >= pitchHopSize)
         {
             pitchSamplesSinceAnalysis = 0;
+
+            if (!analysisNeeded)
+                continue;
 
             std::array<float, pitchBufferSize> orderedBuffer{};
 
@@ -423,8 +665,21 @@ void Ringmod2AudioProcessor::processBlock(
     const float ratio =
         parameters.getRawParameterValue("ratio")->load();
 
-    const float shape =
+    const float targetShape =
         parameters.getRawParameterValue("shape")->load() * 0.01f;
+
+    const std::array<GeneratorSettings, 2> settings
+    {
+        getGeneratorSettings(0), getGeneratorSettings(1)
+    };
+
+    const std::array<float, 2> targetDetune
+    {
+        std::pow(2.0f, settings[0].detuneCents / 1200.0f),
+        std::pow(2.0f, settings[1].detuneCents / 1200.0f)
+    };
+
+    const float nyquistLimit = 0.45f * twoTo32;
 
     const float targetMix =
         parameters.getRawParameterValue("mix")->load() * 0.01f;
@@ -458,10 +713,34 @@ void Ringmod2AudioProcessor::processBlock(
             state.increment = targetIncrement;
             state.mix = targetMix;
             state.gain = targetGain;
+            state.shape = targetShape;
+
+            for (size_t slot = 0; slot < 2; ++slot)
+            {
+                auto& gen = state.generators[slot];
+                const auto& s = settings[slot];
+
+                gen.type = gen.previousType = s.type;
+                gen.fade = 1.0f;
+                gen.spread = s.spread;
+                gen.fmHz = s.fmHz;
+                gen.fmDepth = s.fmDepth;
+                gen.pdAmount = s.pdAmount;
+                gen.detuneRatio = targetDetune[slot];
+
+                for (int n = 0; n < maxPartials; ++n)
+                    gen.partialGain[static_cast<size_t>(n)] =
+                    n < s.partials ? 1.0f : 0.0f;
+            }
+
             state.primed = true;
         }
 
-        uint32_t phase = state.phase;
+        // Tracked pitch is applied immediately; manual frequency is smoothed.
+        if (pitchTracking && smoothedFrequency > 0.0f)
+            state.increment = targetIncrement;
+
+        float shape = state.shape;
         float increment = state.increment;
         float mix = state.mix;
         float gain = state.gain;
@@ -475,9 +754,85 @@ void Ringmod2AudioProcessor::processBlock(
             mix += k * (targetMix - mix);
             gain += k * (targetGain - gain);
 
-            const float carrier = ringModCarrier(phase, shape);
+            shape += k * (targetShape - shape);
 
-            phase += static_cast<uint32_t>(increment);
+            // Snap the end positions so an unused generator can be skipped.
+            if (std::abs(targetShape - shape) < 1.0e-5f)
+                shape = targetShape;
+
+            std::array<float, 2> signal{};
+
+            for (size_t slot = 0; slot < 2; ++slot)
+            {
+                auto& gen = state.generators[slot];
+                const auto& s = settings[slot];
+
+                gen.spread += k * (s.spread - gen.spread);
+                gen.fmHz += k * (s.fmHz - gen.fmHz);
+                gen.fmDepth += k * (s.fmDepth - gen.fmDepth);
+                gen.pdAmount += k * (s.pdAmount - gen.pdAmount);
+                gen.detuneRatio += k * (targetDetune[slot] - gen.detuneRatio);
+
+                // A new switch waits for the running crossfade to finish.
+                if (s.type != gen.type && gen.fade >= 1.0f)
+                {
+                    gen.previousType = gen.type;
+                    gen.type = s.type;
+                    gen.fade = 0.0f;
+                }
+
+                const auto uses = [&gen](int type)
+                    {
+                        return gen.type == type
+                            || (gen.fade < 1.0f && gen.previousType == type);
+                    };
+
+                const bool usesCluster = uses(cluster);
+
+                for (int n = 0; usesCluster && n < maxPartials; ++n)
+                {
+                    const auto index = static_cast<size_t>(n);
+                    const bool audible = n < s.partials
+                        && increment * clusterRatio(n, gen.spread) < nyquistLimit;
+
+                    gen.partialGain[index] +=
+                        k * ((audible ? 1.0f : 0.0f) - gen.partialGain[index]);
+                }
+
+                const bool audibleSlot =
+                    slot == 0 ? shape < 1.0f : shape > 0.0f;
+
+                if (audibleSlot)
+                {
+                    const float phaseIncrement = increment / twoTo32;
+                    float value = renderGenerator(gen.type, gen, phaseIncrement);
+
+                    if (gen.fade < 1.0f)
+                    {
+                        const float previous = renderGenerator(
+                            gen.previousType, gen, phaseIncrement);
+
+                        value = previous + gen.fade * (value - previous);
+                    }
+
+                    signal[slot] = value;
+                }
+
+                gen.fade = juce::jmin(1.0f, gen.fade + fadeStep);
+
+                // All oscillators advance, whichever generator is selected.
+                gen.phase += static_cast<uint32_t>(increment);
+                gen.secondPhase += scaledIncrement(increment, gen.detuneRatio);
+                gen.modulatorPhase += static_cast<uint32_t>(
+                    gen.fmHz * twoTo32 / static_cast<float>(hostSampleRate));
+
+                for (int n = 0; usesCluster && n < maxPartials; ++n)
+                    gen.partialPhase[static_cast<size_t>(n)] +=
+                    scaledIncrement(increment, clusterRatio(n, gen.spread));
+            }
+
+            const float carrier =
+                signal[0] + shape * (signal[1] - signal[0]);
 
             const float input = data[i];
 
@@ -491,7 +846,7 @@ void Ringmod2AudioProcessor::processBlock(
                 (input + mix * (filtered * carrier - input)) * gain;
         }
 
-        state.phase = phase;
+        state.shape = shape;
         state.increment = increment;
         state.mix = mix;
         state.gain = gain;
@@ -501,7 +856,7 @@ void Ringmod2AudioProcessor::processBlock(
 
     // Keep oscillator phase coherent between left and right channels.
     if (numChannels == 2)
-        channelState[1].phase = channelState[0].phase;
+        channelState[1].generators = channelState[0].generators;
 }
 
 

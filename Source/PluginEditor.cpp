@@ -8,42 +8,67 @@ namespace
     constexpr auto accentColour = 0xff65d6a5;
     constexpr auto textColour = 0xffeeeeee;
     constexpr auto inactiveColour = 0xff626b70;
-
-    float sineApproximation(uint32_t phase)
-    {
-        constexpr float inverseTwo31 = 1.0f / 2147483648.0f;
-
-        const float x =
-            static_cast<float>(static_cast<int32_t>(phase)) * inverseTwo31;
-
-        const float ax = std::abs(x);
-        const float y = 4.0f * x * (1.0f - ax);
-
-        return y + 0.225f * (y * std::abs(y) - y);
-    }
-
-    float triangleApproximation(float phase)
-    {
-        if (phase < 0.25f)
-            return 4.0f * phase;
-
-        if (phase < 0.75f)
-            return 2.0f - 4.0f * phase;
-
-        return 4.0f * phase - 4.0f;
-    }
-
-    float carrierAt(float phase, float shape)
-    {
-        const float sine = sineApproximation(
-            static_cast<uint32_t>(phase * 4294967296.0));
-
-        const float triangle = triangleApproximation(phase);
-
-        return sine + shape * (triangle - sine);
-    }
 }
+void PitchTrackingToggleButton::paintButton(
+    juce::Graphics& g, bool, bool)
+{
+    const bool enabled = getToggleState();
 
+    const auto accent = enabled
+        ? juce::Colour(0xff65d6a5)
+        : juce::Colour(0xffef6262);
+
+    const auto background = enabled
+        ? juce::Colour(0xff244e40)
+        : juce::Colour(0xff492b30);
+
+    auto bounds = getLocalBounds().toFloat();
+
+    const float boxSize = juce::jmin(38.0f, bounds.getWidth() * 0.42f);
+
+    auto box = juce::Rectangle<float>(
+        bounds.getCentreX() - boxSize * 0.5f,
+        bounds.getY() + 5.0f,
+        boxSize, boxSize);
+
+    g.setColour(background);
+    g.fillRoundedRectangle(box, 5.0f);
+
+    g.setColour(accent);
+    g.drawRoundedRectangle(box, 5.0f, 2.0f);
+
+    if (enabled)
+    {
+        juce::Path check;
+        check.startNewSubPath(
+            box.getX() + boxSize * 0.22f,
+            box.getY() + boxSize * 0.52f);
+        check.lineTo(
+            box.getX() + boxSize * 0.43f,
+            box.getY() + boxSize * 0.72f);
+        check.lineTo(
+            box.getX() + boxSize * 0.80f,
+            box.getY() + boxSize * 0.30f);
+
+        g.strokePath(check,
+            juce::PathStrokeType(3.0f,
+                juce::PathStrokeType::curved,
+                juce::PathStrokeType::rounded));
+    }
+
+    g.setColour(accent);
+    g.setFont(juce::Font(juce::FontOptions(14.0f).withStyle("Bold")));
+
+    g.drawText("PITCH",
+        bounds.withY(box.getBottom() + 7.0f)
+        .withHeight(19.0f),
+        juce::Justification::centred);
+
+    g.drawText("TRACKING",
+        bounds.withY(box.getBottom() + 25.0f)
+        .withHeight(19.0f),
+        juce::Justification::centred);
+}
 //==============================================================================
 Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     Ringmod2AudioProcessor& p)
@@ -78,7 +103,15 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupSlider(glideSlider);
     setupSlider(shapeSlider);
 
-    
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        for (auto& knob : generators[static_cast<size_t>(slot)].knobs)
+            setupSlider(knob);
+
+        setupGenerator(slot);
+    }
+
+
     frequencySlider.setTextBoxStyle(
         juce::Slider::NoTextBox, false, 0, 0);
 
@@ -246,12 +279,6 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
                 ratioSlider.setValue(ratios[id - 1]);
         };
 
-    shapeSlider.onValueChange = [this]
-        {
-            waveformDisplay.setShape(
-                static_cast<float>(shapeSlider.getValue() * 0.01));
-        };
-
     ratioSlider.onValueChange = [this]
         {
             const float ratio = static_cast<float>(ratioSlider.getValue());
@@ -334,12 +361,11 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
             ratioWarningLabel.setVisible(extreme);
         };
 
-    waveformDisplay.setShape(
-        static_cast<float>(shapeSlider.getValue() * 0.01));
+    updateWaveform();
 
     startTimerHz(10);
 
-    setSize(760, 390);
+    setSize(760, 630);
 }
 
 //==============================================================================
@@ -457,6 +483,127 @@ void Ringmod2AudioProcessorEditor::timerCallback()
     glideLabel.setColour(
         juce::Label::textColourId, trackingColour);
     glideSlider.setAlpha(trackingEnabled ? 1.0f : 0.4f);
+
+    updateWaveform();
+}
+
+//==============================================================================
+void Ringmod2AudioProcessorEditor::setupGenerator(int slot)
+{
+    static const char* suffixes[] =
+    { "Partials", "Spread", "FmFreq", "FmDepth", "PdAmount", "Detune" };
+    static const char* names[] =
+    { "PARTIALS", "SPREAD", "MOD FREQ", "DEPTH", "INTENSITY", "DETUNE" };
+    static const char* units[] = { "", " %", " Hz", " %", " %", " ct" };
+
+    auto& g = generators[static_cast<size_t>(slot)];
+    const juce::String prefix = slot == 0 ? "a" : "b";
+
+    auto setupText = [this](juce::Label& label, const juce::String& text)
+        {
+            label.setText(text, juce::dontSendNotification);
+            label.setJustificationType(juce::Justification::centred);
+            label.setColour(juce::Label::textColourId, juce::Colour(textColour));
+            label.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)));
+            addAndMakeVisible(label);
+        };
+
+    setupText(g.title, slot == 0 ? "GENERATOR A" : "GENERATOR B");
+
+    g.selector.addItemList(Ringmod2AudioProcessor::getGeneratorNames(), 1);
+    g.selector.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(g.selector);
+
+    for (size_t i = 0; i < static_cast<size_t>(knobCount); ++i)
+    {
+        g.knobs[i].setTextValueSuffix(units[i]);
+        addChildComponent(g.knobs[i]);
+        setupText(g.knobLabels[i], names[i]);
+
+        g.knobAttachments[i] = std::make_unique<SliderAttachment>(
+            audioProcessor.parameters, prefix + suffixes[i], g.knobs[i]);
+    }
+
+    g.selector.onChange = [this, slot]
+        {
+            updateGeneratorVisibility(slot);
+            updateWaveform();
+        };
+
+    g.selectorAttachment = std::make_unique<
+        juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+            audioProcessor.parameters,
+            slot == 0 ? "genA" : "genB", g.selector);
+
+    updateGeneratorVisibility(slot);
+}
+
+void Ringmod2AudioProcessorEditor::updateGeneratorVisibility(int slot)
+{
+    using P = Ringmod2AudioProcessor;
+
+    auto& g = generators[static_cast<size_t>(slot)];
+    const int type = g.selector.getSelectedItemIndex();
+
+    const bool visible[] =
+    {
+        type == P::cluster, type == P::cluster,
+        type == P::fm, type == P::fm,
+        type == P::phaseDistortion,
+        type == P::dualCarrier
+    };
+
+    for (size_t i = 0; i < static_cast<size_t>(knobCount); ++i)
+    {
+        g.knobs[i].setVisible(visible[i]);
+        g.knobLabels[i].setVisible(visible[i]);
+    }
+
+    layoutGenerator(slot);
+}
+
+void Ringmod2AudioProcessorEditor::layoutGenerator(int slot)
+{
+    auto& g = generators[static_cast<size_t>(slot)];
+
+    if (g.area.isEmpty())
+        return;
+
+    auto area = g.area.reduced(8, 6);
+    g.title.setBounds(area.removeFromTop(20));
+    g.selector.setBounds(area.removeFromTop(28).reduced(60, 0));
+    area.removeFromTop(4);
+
+    int count = 0;
+
+    for (auto& knob : g.knobs)
+        count += knob.isVisible() ? 1 : 0;
+
+    if (count == 0)
+        return;
+
+    constexpr int knobWidth = 120;
+    int x = area.getCentreX() - count * knobWidth / 2;
+
+    for (size_t i = 0; i < static_cast<size_t>(knobCount); ++i)
+    {
+        if (!g.knobs[i].isVisible())
+            continue;
+
+        g.knobLabels[i].setBounds(x, area.getY(), knobWidth, 18);
+        g.knobs[i].setBounds(x + 5, area.getY() + 18,
+            knobWidth - 10, area.getHeight() - 18);
+        x += knobWidth;
+    }
+}
+
+void Ringmod2AudioProcessorEditor::updateWaveform()
+{
+    waveformDisplay.setState(
+        audioProcessor.getGeneratorSettings(0),
+        audioProcessor.getGeneratorSettings(1),
+        static_cast<float>(shapeSlider.getValue() * 0.01),
+        frequencySlider.getValue());
 }
 
 //==============================================================================
@@ -481,23 +628,27 @@ void Ringmod2AudioProcessorEditor::paint(juce::Graphics& g)
         getLocalBounds().removeFromTop(65).removeFromBottom(20),
         juce::Justification::centred,
         1);
+
+    g.setColour(juce::Colour(0xff343b40));
+
+    for (const auto& generator : generators)
+        g.drawRoundedRectangle(generator.area.toFloat(), 8.0f, 1.0f);
 }
 
 //==============================================================================
 void Ringmod2AudioProcessorEditor::resized()
 {
     const int width = getWidth() / 6;
-    const int top = 105;
-
-    pitchTrackingButton.setBounds(
-        (getWidth() - 180) / 2, 70, 180, 25);
+    const int top = 75;
 
     frequencyLabel.setBounds(0, top, width, 25);
     mixLabel.setBounds(width, top, width, 25);
     levelLabel.setBounds(width * 2, top, width, 25);
     ratioLabel.setBounds(width * 3, top, width, 25);
     glideLabel.setBounds(width * 4, top, width, 25);
-    shapeLabel.setBounds(width * 5, top, width, 25);
+    // Sixth column of the first row
+    pitchTrackingButton.setBounds(
+        width * 5 + 2, top + 45, width - 4, 105);
 
     frequencySlider.setBounds(
         10, top + 25, width - 20, 140);
@@ -530,19 +681,45 @@ void Ringmod2AudioProcessorEditor::resized()
     glideSlider.setBounds(
         width * 4 + 10, top + 25, width - 20, 140);
 
-    // SHAPE
-    waveformDisplay.setBounds(
-        width * 5 + 10, top + 25, width - 20, 45);
+    // Second row: generators side by side
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        generators[static_cast<size_t>(slot)].area = juce::Rectangle<int>(
+            10 + slot * 375, 310, 365, 180);
+        layoutGenerator(slot);
+    }
 
-    shapeSlider.setBounds(
-        width * 5 + 10, top + 75, width - 20, 110);
+    // Third row: shape and preview
+    shapeLabel.setBounds(10, 500, width, 22);
+    shapeSlider.setBounds(20, 522, width - 20, 100);
+    waveformDisplay.setBounds(
+        width + 20, 505, getWidth() - width - 30, 115);
 }
 
 //==============================================================================
-void Ringmod2AudioProcessorEditor::WaveformDisplay::setShape(
-    float newShape)
+void Ringmod2AudioProcessorEditor::WaveformDisplay::setState(
+    const Ringmod2AudioProcessor::GeneratorSettings& newA,
+    const Ringmod2AudioProcessor::GeneratorSettings& newB,
+    float newShape, double newCarrierHz)
 {
+    const auto same = [](const auto& x, const auto& y)
+        {
+            return x.type == y.type && x.partials == y.partials
+                && x.spread == y.spread && x.fmHz == y.fmHz
+                && x.fmDepth == y.fmDepth && x.pdAmount == y.pdAmount
+                && x.detuneCents == y.detuneCents;
+        };
+
+    // Redraw only when something visible has changed.
+    if (same(a, newA) && same(b, newB)
+        && shape == juce::jlimit(0.0f, 1.0f, newShape)
+        && carrierHz == newCarrierHz)
+        return;
+
+    a = newA;
+    b = newB;
     shape = juce::jlimit(0.0f, 1.0f, newShape);
+    carrierHz = newCarrierHz;
     repaint();
 }
 
@@ -566,14 +743,30 @@ void Ringmod2AudioProcessorEditor::WaveformDisplay::paint(
 
     juce::Path waveform;
 
-    constexpr int points = 256;
+    constexpr int points = 512;
+    constexpr double shownCycles = 2.0;
+
+    std::array<float, points + 1> samples{};
+    float peak = 1.0f;
+
+    for (int i = 0; i <= points; ++i)
+    {
+        const double cycles = shownCycles * i / points;
+        const float first =
+            Ringmod2AudioProcessor::previewSample(a, cycles, carrierHz);
+        const float second =
+            Ringmod2AudioProcessor::previewSample(b, cycles, carrierHz);
+
+        samples[static_cast<size_t>(i)] = first + shape * (second - first);
+        peak = juce::jmax(peak, std::abs(samples[static_cast<size_t>(i)]));
+    }
 
     for (int i = 0; i <= points; ++i)
     {
         const float phase =
             static_cast<float>(i) / static_cast<float>(points);
 
-        const float sample = carrierAt(phase, shape);
+        const float sample = samples[static_cast<size_t>(i)] / peak;
 
         const float x =
             bounds.getX() + 10.0f

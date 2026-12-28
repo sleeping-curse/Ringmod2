@@ -3,7 +3,12 @@
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
-
+class PitchTrackingToggleButton : public juce::ToggleButton
+{
+public:
+    void paintButton(juce::Graphics& g,
+        bool highlighted, bool down) override;
+};
 class Ringmod2AudioProcessorEditor : public juce::AudioProcessorEditor,
     private juce::Timer
 {
@@ -33,7 +38,7 @@ private:
     juce::Label ratioWarningLabel;
 
     // Pitch tracking
-    juce::ToggleButton pitchTrackingButton;
+    PitchTrackingToggleButton pitchTrackingButton;
 
     // Labels
     juce::Label frequencyLabel;
@@ -44,16 +49,45 @@ private:
     juce::Label glideLabel;
     juce::Label shapeLabel;
 
+    // Generators A and B
+    static constexpr int knobCount = 6;
+
+    struct GeneratorControls
+    {
+        juce::Label title;
+        juce::ComboBox selector;
+        std::array<juce::Slider, knobCount> knobs;
+        std::array<juce::Label, knobCount> knobLabels;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
+            selectorAttachment;
+        std::array<std::unique_ptr<
+            juce::AudioProcessorValueTreeState::SliderAttachment>, knobCount>
+            knobAttachments;
+        juce::Rectangle<int> area;
+    };
+
+    std::array<GeneratorControls, 2> generators;
+
+    void setupGenerator(int slot);
+    void updateGeneratorVisibility(int slot);
+    void layoutGenerator(int slot);
+    void updateWaveform();
+
     // Carrier waveform display
     class WaveformDisplay : public juce::Component
     {
     public:
-        void setShape(float newShape);
+        void setState(
+            const Ringmod2AudioProcessor::GeneratorSettings& newA,
+            const Ringmod2AudioProcessor::GeneratorSettings& newB,
+            float newShape, double newCarrierHz);
 
         void paint(juce::Graphics& g) override;
 
     private:
+        Ringmod2AudioProcessor::GeneratorSettings a, b;
         float shape = 0.0f;
+        double carrierHz = 440.0;
     };
 
     WaveformDisplay waveformDisplay;
