@@ -44,6 +44,7 @@ private:
     juce::Slider ratioSlider;
     juce::Slider glideSlider;
     juce::Slider bendTimeSlider;
+    juce::Slider guitarFadeOutSlider;
     juce::Slider shapeSlider;
     juce::ComboBox carrierBendModeSelector;
     juce::Slider carrierBendAmountSlider;
@@ -65,6 +66,8 @@ private:
     juce::Label ratioLabel;
     juce::Label glideLabel;
     juce::Label bendTimeLabel;
+    juce::Label guitarFadeOutLabel;
+    juce::Label carrierBendSectionTitle;
     juce::Label shapeLabel;
     juce::Label carrierBendModeLabel;
     juce::Label carrierBendAmountLabel;
@@ -126,6 +129,7 @@ private:
     std::unique_ptr<SliderAttachment> ratioAttachment;
     std::unique_ptr<SliderAttachment> glideAttachment;
     std::unique_ptr<SliderAttachment> bendTimeAttachment;
+    std::unique_ptr<SliderAttachment> guitarFadeOutAttachment;
     std::unique_ptr<SliderAttachment> shapeAttachment;
     std::unique_ptr<SliderAttachment> carrierBendAmountAttachment;
     std::unique_ptr<SliderAttachment> carrierBendThresholdAttachment;
