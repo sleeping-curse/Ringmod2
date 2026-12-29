@@ -967,9 +967,6 @@ void Ringmod2AudioProcessor::processBlock(
                 bendHasStarted = false;
                 bendActive = false;
                 bendElapsedSamples = 0;
-                guitarFadeElapsedSamples = 0;
-                guitarFadeGain = 1.0f;
-                guitarFadeHasStarted = false;
             }
         }
 
@@ -1041,6 +1038,11 @@ void Ringmod2AudioProcessor::processBlock(
 
                 if (bendPending && bendMode != 0)
                 {
+                    // Restart Guitar Fade Out only when YIN confirms the new bend.
+                    guitarFadeElapsedSamples = 0;
+                    guitarFadeGain = 1.0f;
+                    guitarFadeHasStarted = false;
+
                     bendStartHz = juce::jlimit(
                         20.0f, 5000.0f, detectedFrequency * ratio);
 
