@@ -70,32 +70,6 @@ namespace
         return positiveTip ? roundedTip : -roundedTip;
     }
 
-    float smoothedSquare(uint32_t phase, float phaseIncrement, float smooth)
-    {
-        const float t = static_cast<float>(phase) / twoTo32;
-        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
-        const float width = smooth <= 0.0f
-            ? dt : smoothedTransitionWidth(dt, smooth);
-
-        float shifted = t + 0.5f;
-        if (shifted >= 1.0f)
-            shifted -= 1.0f;
-
-        float value = (t < 0.5f) ? 1.0f : -1.0f;
-        value += polyBlep(t, width);
-        value -= polyBlep(shifted, width);
-        return value;
-    }
-
-    float smoothedSawtooth(uint32_t phase, float phaseIncrement, float smooth)
-    {
-        const float t = static_cast<float>(phase) / twoTo32;
-        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
-        const float width = smooth <= 0.0f
-            ? dt : smoothedTransitionWidth(dt, smooth);
-
-        return 2.0f * t - 1.0f - polyBlep(t, width);
-    }
 
     // Standard 2-sample PolyBLEP residual (also forms a C1-continuous,
     // overshoot-free transition shaping kernel when evaluated at width w >= dt).
@@ -134,6 +108,33 @@ namespace
         const float target = juce::jmax(dt, maxSmoothWidth);
 
         return juce::jlimit(0.000001f, 0.499f, dt + shaped * (target - dt));
+    }
+
+    float smoothedSquare(uint32_t phase, float phaseIncrement, float smooth)
+    {
+        const float t = static_cast<float>(phase) / twoTo32;
+        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
+        const float width = smooth <= 0.0f
+            ? dt : smoothedTransitionWidth(dt, smooth);
+
+        float shifted = t + 0.5f;
+        if (shifted >= 1.0f)
+            shifted -= 1.0f;
+
+        float value = (t < 0.5f) ? 1.0f : -1.0f;
+        value += polyBlep(t, width);
+        value -= polyBlep(shifted, width);
+        return value;
+    }
+
+    float smoothedSawtooth(uint32_t phase, float phaseIncrement, float smooth)
+    {
+        const float t = static_cast<float>(phase) / twoTo32;
+        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
+        const float width = smooth <= 0.0f
+            ? dt : smoothedTransitionWidth(dt, smooth);
+
+        return 2.0f * t - 1.0f - polyBlep(t, width);
     }
 
     // Partial ratios of the inharmonic cluster at 100% spread.
