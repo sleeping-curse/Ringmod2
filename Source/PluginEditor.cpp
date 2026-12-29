@@ -102,6 +102,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupSlider(levelSlider);
     setupSlider(ratioSlider);
     setupSlider(glideSlider);
+    setupSlider(bendTimeSlider);
     setupSlider(shapeSlider);
     setupSlider(carrierBendAmountSlider);
     setupSlider(carrierBendThresholdSlider);
@@ -111,6 +112,9 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
         juce::Slider::TextBoxRight, false, 58, 22);
     carrierBendThresholdSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     carrierBendThresholdSlider.setTextBoxStyle(
+        juce::Slider::TextBoxRight, false, 58, 22);
+    bendTimeSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    bendTimeSlider.setTextBoxStyle(
         juce::Slider::TextBoxRight, false, 58, 22);
 
     carrierBendModeSelector.addItem("OFF", 1);
@@ -140,6 +144,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     levelSlider.setTextValueSuffix(" dB");
     shapeSlider.setTextValueSuffix(" %");
     glideSlider.setTextValueSuffix(" ms");
+    bendTimeSlider.setTextValueSuffix(" ms");
     carrierBendAmountSlider.setTextValueSuffix(" st");
     carrierBendThresholdSlider.setTextValueSuffix(" dBFS");
 
@@ -162,6 +167,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupLabel(levelLabel, "LEVEL");
     setupLabel(ratioLabel, "RATIO");
     setupLabel(glideLabel, "GLIDE");
+    setupLabel(bendTimeLabel, "BEND TIME");
     setupLabel(shapeLabel, "SHAPE");
     setupLabel(carrierBendModeLabel, "CARRIER BEND");
     setupLabel(carrierBendAmountLabel, "AMOUNT");
@@ -229,16 +235,19 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     addAndMakeVisible(ratioIntervalLabel);
     addAndMakeVisible(ratioWarningLabel);
     addAndMakeVisible(glideSlider);
+    addAndMakeVisible(bendTimeSlider);
     addAndMakeVisible(shapeSlider);
     addAndMakeVisible(carrierBendModeSelector);
     addAndMakeVisible(carrierBendAmountSlider);
     addAndMakeVisible(carrierBendThresholdSlider);
+    addAndMakeVisible(inputLevelMeter);
 
     addAndMakeVisible(frequencyLabel);
     addAndMakeVisible(mixLabel);
     addAndMakeVisible(levelLabel);
     addAndMakeVisible(ratioLabel);
     addAndMakeVisible(glideLabel);
+    addAndMakeVisible(bendTimeLabel);
     addAndMakeVisible(shapeLabel);
     addAndMakeVisible(carrierBendModeLabel);
     addAndMakeVisible(carrierBendAmountLabel);
@@ -280,6 +289,10 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     glideAttachment =
         std::make_unique<SliderAttachment>(
             audioProcessor.parameters, "glide", glideSlider);
+
+    bendTimeAttachment =
+        std::make_unique<SliderAttachment>(
+            audioProcessor.parameters, "carrierBendTime", bendTimeSlider);
 
     shapeAttachment =
         std::make_unique<SliderAttachment>(
@@ -403,13 +416,58 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
 
     startTimerHz(10);
 
-    setSize(760, 680);
+    setSize(760, 710);
 }
 
 //==============================================================================
 Ringmod2AudioProcessorEditor::~Ringmod2AudioProcessorEditor()
 {
     stopTimer();
+}
+
+void InputLevelMeter::setLevels(float newInputDb, float newThresholdDb)
+{
+    newInputDb = juce::jlimit(-60.0f, 0.0f, newInputDb);
+    newThresholdDb = juce::jlimit(-60.0f, 0.0f, newThresholdDb);
+
+    if (std::abs(inputDb - newInputDb) < 0.2f
+        && std::abs(thresholdDb - newThresholdDb) < 0.05f)
+        return;
+
+    inputDb = newInputDb;
+    thresholdDb = newThresholdDb;
+    repaint();
+}
+
+void InputLevelMeter::paint(juce::Graphics& g)
+{
+    auto bounds = getLocalBounds().toFloat();
+    auto bar = bounds.removeFromTop(12.0f).reduced(1.0f, 1.0f);
+
+    g.setColour(juce::Colour(0xff343b40));
+    g.fillRoundedRectangle(bar, 3.0f);
+
+    const float levelPosition =
+        juce::jmap(inputDb, -60.0f, 0.0f, 0.0f, bar.getWidth());
+    auto fill = bar.withWidth(juce::jlimit(0.0f, bar.getWidth(), levelPosition));
+
+    g.setColour(juce::Colour(accentColour));
+    g.fillRoundedRectangle(fill, 3.0f);
+
+    const float thresholdX = bar.getX()
+        + juce::jmap(thresholdDb, -60.0f, 0.0f, 0.0f, bar.getWidth());
+
+    g.setColour(juce::Colour(0xffffb347));
+    g.drawLine(thresholdX, bar.getY() - 2.0f,
+        thresholdX, bar.getBottom() + 2.0f, 2.0f);
+
+    g.setFont(juce::Font(juce::FontOptions(10.0f)));
+    g.setColour(juce::Colour(textColour));
+    g.drawText(juce::String(inputDb, 1) + " dBFS",
+        getLocalBounds().withTop(14), juce::Justification::centredLeft);
+    g.setColour(juce::Colour(0xffffb347));
+    g.drawText("THR " + juce::String(thresholdDb, 1),
+        getLocalBounds().withTop(14), juce::Justification::centredRight);
 }
 
 void Ringmod2AudioProcessorEditor::updateFrequencyNoteLabel()
@@ -505,9 +563,13 @@ void Ringmod2AudioProcessorEditor::timerCallback()
         trackingEnabled && bendEnabled ? 1.0f : 0.4f);
     carrierBendThresholdSlider.setAlpha(
         trackingEnabled && bendEnabled ? 1.0f : 0.4f);
-    glideLabel.setText(
-        bendEnabled ? "GLIDE / TIME" : "GLIDE",
-        juce::dontSendNotification);
+    bendTimeSlider.setEnabled(trackingEnabled && bendEnabled);
+    bendTimeLabel.setColour(
+        juce::Label::textColourId,
+        trackingEnabled && bendEnabled
+            ? juce::Colour(textColour) : juce::Colour(inactiveColour));
+    bendTimeSlider.setAlpha(
+        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
 
     // Manual frequency: disabled while pitch tracking is active
     frequencySlider.setEnabled(!trackingEnabled);
@@ -542,11 +604,15 @@ void Ringmod2AudioProcessorEditor::timerCallback()
     ratioSlider.setAlpha(trackingEnabled ? 1.0f : 0.4f);
     ratioPresets.setAlpha(trackingEnabled ? 1.0f : 0.4f);
 
-    // Glide follows the same tracking dependency
+    // Glide remains pitch-tracking smoothing in every Carrier Bend mode.
     glideSlider.setEnabled(trackingEnabled);
     glideLabel.setColour(
         juce::Label::textColourId, trackingColour);
     glideSlider.setAlpha(trackingEnabled ? 1.0f : 0.4f);
+
+    inputLevelMeter.setLevels(
+        audioProcessor.getInputLevelDb(),
+        static_cast<float>(carrierBendThresholdSlider.getValue()));
 
     updateWaveform();
 }
@@ -746,27 +812,30 @@ void Ringmod2AudioProcessorEditor::resized()
     glideSlider.setBounds(
         width * 4 + 10, top + 25, width - 20, 140);
 
-    // Carrier Bend controls
-    carrierBendModeLabel.setBounds(10, 310, 240, 20);
-    carrierBendModeSelector.setBounds(10, 332, 240, 28);
-    carrierBendAmountLabel.setBounds(260, 310, 240, 20);
-    carrierBendAmountSlider.setBounds(260, 330, 240, 34);
-    carrierBendThresholdLabel.setBounds(510, 310, 240, 20);
-    carrierBendThresholdSlider.setBounds(510, 330, 240, 34);
+    // Carrier Bend controls: Bend Time is independent from pitch Glide.
+    carrierBendModeLabel.setBounds(10, 300, 175, 20);
+    carrierBendModeSelector.setBounds(10, 322, 175, 30);
+    carrierBendAmountLabel.setBounds(195, 300, 175, 20);
+    carrierBendAmountSlider.setBounds(195, 322, 175, 34);
+    carrierBendThresholdLabel.setBounds(380, 300, 190, 20);
+    carrierBendThresholdSlider.setBounds(380, 322, 190, 34);
+    inputLevelMeter.setBounds(380, 359, 190, 34);
+    bendTimeLabel.setBounds(580, 300, 170, 20);
+    bendTimeSlider.setBounds(580, 322, 170, 34);
 
     // Second row: generators side by side
     for (int slot = 0; slot < 2; ++slot)
     {
         generators[static_cast<size_t>(slot)].area = juce::Rectangle<int>(
-            10 + slot * 375, 380, 365, 165);
+            10 + slot * 375, 410, 365, 165);
         layoutGenerator(slot);
     }
 
     // Third row: shape and preview
-    shapeLabel.setBounds(10, 555, width, 22);
-    shapeSlider.setBounds(20, 577, width - 20, 90);
+    shapeLabel.setBounds(10, 585, width, 22);
+    shapeSlider.setBounds(20, 607, width - 20, 90);
     waveformDisplay.setBounds(
-        width + 20, 560, getWidth() - width - 30, 105);
+        width + 20, 590, getWidth() - width - 30, 105);
 }
 
 //==============================================================================
