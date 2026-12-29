@@ -46,6 +46,30 @@ namespace
         return 4.0f * x - 4.0f;
     }
 
+    // Rounds only the triangle's two tips. The straight flanks remain unchanged.
+    // The parabolic cap joins the original linear sides with matching slope.
+    float smoothedTriangle(uint32_t phase, float smooth)
+    {
+        const float triangle = ringModTriangle(phase);
+        if (smooth <= 0.0f)
+            return triangle;
+
+        constexpr float maxTipHalfWidth = 0.08f;
+        const float amount = juce::jlimit(0.0f, 1.0f, smooth);
+        const float width = maxTipHalfWidth * std::sqrt(amount);
+        const float x = static_cast<float>(phase) / twoTo32;
+        const bool positiveTip = x < 0.5f;
+        const float distance = std::abs(x - (positiveTip ? 0.25f : 0.75f));
+
+        if (distance >= width)
+            return triangle;
+
+        const float roundedTip = 1.0f - 2.0f * width
+            - 2.0f * distance * distance / width;
+
+        return positiveTip ? roundedTip : -roundedTip;
+    }
+
     // Standard 2-sample PolyBLEP residual (also forms a C1-continuous,
     // overshoot-free transition shaping kernel when evaluated at width w >= dt).
     float polyBlep(float t, float dt)
@@ -611,13 +635,7 @@ float Ringmod2AudioProcessor::renderGenerator(
     {
     case triangle:
     {
-        const float triangle = ringModTriangle(state.phase);
-        if (state.smooth <= 0.0f)
-            return triangle;
-
-        const float sine = ringModSine(state.phase);
-        const float amount = juce::jlimit(0.0f, 1.0f, state.smooth);
-        return triangle + amount * (sine - triangle);
+        return smoothedTriangle(state.phase, state.smooth);
     }
 
     case square:
@@ -695,13 +713,7 @@ float Ringmod2AudioProcessor::previewSample(
     {
     case triangle:
     {
-        const float triangle = ringModTriangle(phase);
-        const float amount = juce::jlimit(0.0f, 1.0f, s.smooth);
-        if (amount <= 0.0f)
-            return triangle;
-
-        const float sine = ringModSine(phase);
-        return triangle + amount * (sine - triangle);
+        return smoothedTriangle(phase, s.smooth);
     }
 
     case square:
