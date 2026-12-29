@@ -10,6 +10,17 @@ public:
         bool highlighted, bool down) override;
 };
 
+class InputLevelMeter : public juce::Component
+{
+public:
+    void setLevels(float inputDb, float thresholdDb);
+    void paint(juce::Graphics& g) override;
+
+private:
+    float inputDb = -60.0f;
+    float thresholdDb = -30.0f;
+};
+
 class Ringmod2AudioProcessorEditor : public juce::AudioProcessorEditor,
     private juce::Timer
 {
@@ -32,10 +43,12 @@ private:
     juce::Slider levelSlider;
     juce::Slider ratioSlider;
     juce::Slider glideSlider;
+    juce::Slider bendTimeSlider;
     juce::Slider shapeSlider;
     juce::ComboBox carrierBendModeSelector;
     juce::Slider carrierBendAmountSlider;
     juce::Slider carrierBendThresholdSlider;
+    InputLevelMeter inputLevelMeter;
 
     juce::ComboBox ratioPresets;
     juce::Label ratioIntervalLabel;
@@ -51,6 +64,7 @@ private:
     juce::Label levelLabel;
     juce::Label ratioLabel;
     juce::Label glideLabel;
+    juce::Label bendTimeLabel;
     juce::Label shapeLabel;
     juce::Label carrierBendModeLabel;
     juce::Label carrierBendAmountLabel;
@@ -111,6 +125,7 @@ private:
     std::unique_ptr<SliderAttachment> levelAttachment;
     std::unique_ptr<SliderAttachment> ratioAttachment;
     std::unique_ptr<SliderAttachment> glideAttachment;
+    std::unique_ptr<SliderAttachment> bendTimeAttachment;
     std::unique_ptr<SliderAttachment> shapeAttachment;
     std::unique_ptr<SliderAttachment> carrierBendAmountAttachment;
     std::unique_ptr<SliderAttachment> carrierBendThresholdAttachment;
