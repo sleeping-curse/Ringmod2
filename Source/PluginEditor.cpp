@@ -85,9 +85,11 @@ void CarrierBendSwitch::selectPositionFromX(int x)
     if (getWidth() <= 0)
         return;
 
-    const int position = juce::jlimit(
-        0, 2, (x * 3) / getWidth());
-    setValue(static_cast<double>(position), juce::sendNotificationSync);
+    // Visual order: DOWN (2), OFF (0), UP (1).
+    const int position = juce::jlimit(0, 2, (x * 3) / getWidth());
+    static constexpr int parameterValues[] = { 2, 0, 1 };
+    setValue(static_cast<double>(parameterValues[position]),
+        juce::sendNotificationSync);
 }
 
 void CarrierBendSwitch::paint(juce::Graphics& g)
@@ -96,7 +98,8 @@ void CarrierBendSwitch::paint(juce::Graphics& g)
     constexpr float gap = 3.0f;
     const float segmentWidth = (bounds.getWidth() - 2.0f * gap) / 3.0f;
     const int selected = juce::jlimit(0, 2, juce::roundToInt(getValue()));
-    static const char* labels[] = { "OFF", "UP", "DOWN" };
+    static const char* labels[] = { "DOWN", "OFF", "UP" };
+    static constexpr int parameterValues[] = { 2, 0, 1 };
 
     for (int i = 0; i < 3; ++i)
     {
@@ -104,15 +107,17 @@ void CarrierBendSwitch::paint(juce::Graphics& g)
             bounds.getX() + i * (segmentWidth + gap),
             bounds.getY(), segmentWidth, bounds.getHeight());
 
-        const bool active = i == selected;
-        g.setColour(active
-            ? juce::Colour(0xff244e40)
-            : juce::Colour(0xff293237));
+        const bool active = parameterValues[i] == selected;
+        const bool isOff = i == 1;
+
+        g.setColour(isOff
+            ? (active ? juce::Colour(0xff842f35) : juce::Colour(0xff48272b))
+            : (active ? juce::Colour(0xff244e40) : juce::Colour(0xff293237)));
         g.fillRoundedRectangle(segment, 5.0f);
 
-        g.setColour(active
-            ? juce::Colour(0xff65d6a5)
-            : juce::Colour(0xff626b70));
+        g.setColour(isOff
+            ? (active ? juce::Colour(0xffff777f) : juce::Colour(0xffb85b63))
+            : (active ? juce::Colour(0xff65d6a5) : juce::Colour(0xff626b70)));
         g.drawRoundedRectangle(segment, 5.0f, active ? 2.0f : 1.0f);
 
         g.setFont(juce::Font(juce::FontOptions(12.0f).withStyle("Bold")));
