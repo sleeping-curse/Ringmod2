@@ -70,6 +70,26 @@ void PitchTrackingToggleButton::paintButton(
         juce::Justification::centred);
 }
 
+void CarrierBendSwitch::mouseDown(const juce::MouseEvent& event)
+{
+    selectPositionFromX(event.x);
+}
+
+void CarrierBendSwitch::mouseDrag(const juce::MouseEvent& event)
+{
+    selectPositionFromX(event.x);
+}
+
+void CarrierBendSwitch::selectPositionFromX(int x)
+{
+    if (getWidth() <= 0)
+        return;
+
+    const int position = juce::jlimit(
+        0, 2, (x * 3) / getWidth());
+    setValue(static_cast<double>(position), juce::sendNotificationSync);
+}
+
 void CarrierBendSwitch::paint(juce::Graphics& g)
 {
     auto bounds = getLocalBounds().toFloat();
@@ -159,7 +179,6 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     carrierBendModeSelector.setSliderStyle(juce::Slider::LinearHorizontal);
     carrierBendModeSelector.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     carrierBendModeSelector.setRange(0.0, 2.0, 1.0);
-    carrierBendModeSelector.setSliderSnapsToMousePosition(true);
 
     for (int slot = 0; slot < 2; ++slot)
     {
