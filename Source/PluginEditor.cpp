@@ -103,6 +103,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupSlider(ratioSlider);
     setupSlider(glideSlider);
     setupSlider(bendTimeSlider);
+    setupSlider(guitarFadeOutSlider);
     setupSlider(shapeSlider);
     setupSlider(carrierBendAmountSlider);
     setupSlider(carrierBendThresholdSlider);
@@ -116,6 +117,9 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     bendTimeSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     bendTimeSlider.setTextBoxStyle(
         juce::Slider::TextBoxRight, false, 58, 22);
+    guitarFadeOutSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    guitarFadeOutSlider.setTextBoxStyle(
+        juce::Slider::TextBoxRight, false, 52, 22);
 
     carrierBendModeSelector.addItem("OFF", 1);
     carrierBendModeSelector.addItem("CARRIER BEND UP", 2);
@@ -145,6 +149,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     shapeSlider.setTextValueSuffix(" %");
     glideSlider.setTextValueSuffix(" ms");
     bendTimeSlider.setTextValueSuffix(" ms");
+    guitarFadeOutSlider.setTextValueSuffix(" %");
     carrierBendAmountSlider.setTextValueSuffix(" st");
     carrierBendThresholdSlider.setTextValueSuffix(" dBFS");
 
@@ -169,7 +174,9 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupLabel(glideLabel, "GLIDE");
     setupLabel(bendTimeLabel, "BEND TIME");
     setupLabel(shapeLabel, "SHAPE");
-    setupLabel(carrierBendModeLabel, "CARRIER BEND");
+    setupLabel(carrierBendModeLabel, "MODE");
+    setupLabel(carrierBendSectionTitle, "CARRIER BEND");
+    setupLabel(guitarFadeOutLabel, "GUITAR FADE OUT");
     setupLabel(carrierBendAmountLabel, "AMOUNT");
     setupLabel(carrierBendThresholdLabel, "ATTACK THRESHOLD");
 
@@ -236,6 +243,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     addAndMakeVisible(ratioWarningLabel);
     addAndMakeVisible(glideSlider);
     addAndMakeVisible(bendTimeSlider);
+    addAndMakeVisible(guitarFadeOutSlider);
     addAndMakeVisible(shapeSlider);
     addAndMakeVisible(carrierBendModeSelector);
     addAndMakeVisible(carrierBendAmountSlider);
@@ -250,6 +258,8 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     addAndMakeVisible(bendTimeLabel);
     addAndMakeVisible(shapeLabel);
     addAndMakeVisible(carrierBendModeLabel);
+    addAndMakeVisible(carrierBendSectionTitle);
+    addAndMakeVisible(guitarFadeOutLabel);
     addAndMakeVisible(carrierBendAmountLabel);
     addAndMakeVisible(carrierBendThresholdLabel);
 
@@ -293,6 +303,10 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     bendTimeAttachment =
         std::make_unique<SliderAttachment>(
             audioProcessor.parameters, "carrierBendTime", bendTimeSlider);
+
+    guitarFadeOutAttachment =
+        std::make_unique<SliderAttachment>(
+            audioProcessor.parameters, "guitarFadeOut", guitarFadeOutSlider);
 
     shapeAttachment =
         std::make_unique<SliderAttachment>(
@@ -762,6 +776,10 @@ void Ringmod2AudioProcessorEditor::paint(juce::Graphics& g)
         1);
 
     g.setColour(juce::Colour(0xff343b40));
+    g.drawRoundedRectangle(
+        juce::Rectangle<float>(5.0f, 294.0f,
+            static_cast<float>(getWidth() - 10), 113.0f),
+        8.0f, 1.2f);
 
     for (const auto& generator : generators)
         g.drawRoundedRectangle(generator.area.toFloat(), 8.0f, 1.0f);
@@ -783,13 +801,13 @@ void Ringmod2AudioProcessorEditor::resized()
         width * 5 + 2, top + 45, width - 4, 105);
 
     frequencySlider.setBounds(
-        10, top + 25, width - 20, 140);
+        10, top + 25, width - 20, 100);
 
     frequencyNoteLabel.setBounds(
-        10, top + 165, width - 20, 25);
+        10, top + 130, width - 10, 22);
 
     frequencyNoteSelector.setBounds(
-        10, top + 192, width - 20, 28);
+        10, top + 155, width - 20, 28);
 
     mixSlider.setBounds(
         width + 10, top + 25, width - 20, 140);
@@ -813,16 +831,19 @@ void Ringmod2AudioProcessorEditor::resized()
     glideSlider.setBounds(
         width * 4 + 10, top + 25, width - 20, 140);
 
-    // Carrier Bend controls: Bend Time is independent from pitch Glide.
-    carrierBendModeLabel.setBounds(10, 305, 175, 20);
-    carrierBendModeSelector.setBounds(10, 327, 175, 30);
-    carrierBendAmountLabel.setBounds(195, 305, 175, 20);
-    carrierBendAmountSlider.setBounds(195, 327, 175, 34);
-    carrierBendThresholdLabel.setBounds(380, 305, 190, 20);
-    carrierBendThresholdSlider.setBounds(380, 327, 190, 34);
-    inputLevelMeter.setBounds(380, 364, 190, 34);
-    bendTimeLabel.setBounds(580, 305, 170, 20);
-    bendTimeSlider.setBounds(580, 327, 170, 34);
+    // Carrier Bend section: all controls share one framed group.
+    carrierBendSectionTitle.setBounds(18, 286, 180, 20);
+    carrierBendModeLabel.setBounds(15, 305, 140, 20);
+    carrierBendModeSelector.setBounds(15, 327, 140, 30);
+    carrierBendAmountLabel.setBounds(165, 305, 135, 20);
+    carrierBendAmountSlider.setBounds(165, 327, 135, 34);
+    carrierBendThresholdLabel.setBounds(310, 305, 190, 20);
+    carrierBendThresholdSlider.setBounds(310, 327, 190, 34);
+    inputLevelMeter.setBounds(310, 364, 190, 34);
+    bendTimeLabel.setBounds(510, 305, 105, 20);
+    bendTimeSlider.setBounds(510, 327, 105, 34);
+    guitarFadeOutLabel.setBounds(625, 305, 120, 20);
+    guitarFadeOutSlider.setBounds(625, 327, 120, 34);
 
     // Second row: generators side by side
     for (int slot = 0; slot < 2; ++slot)
