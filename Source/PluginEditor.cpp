@@ -547,7 +547,8 @@ void Ringmod2AudioProcessorEditor::timerCallback()
 
     carrierBendModeSelector.setEnabled(trackingEnabled);
     carrierBendAmountSlider.setEnabled(trackingEnabled && bendEnabled);
-    carrierBendThresholdSlider.setEnabled(trackingEnabled && bendEnabled);
+    // Threshold remains adjustable in OFF so it can be prepared while watching the meter.
+    carrierBendThresholdSlider.setEnabled(trackingEnabled);
     carrierBendModeLabel.setColour(
         juce::Label::textColourId,
         trackingEnabled ? juce::Colour(textColour) : juce::Colour(inactiveColour));
@@ -557,12 +558,12 @@ void Ringmod2AudioProcessorEditor::timerCallback()
             ? juce::Colour(textColour) : juce::Colour(inactiveColour));
     carrierBendThresholdLabel.setColour(
         juce::Label::textColourId,
-        trackingEnabled && bendEnabled
+        trackingEnabled
             ? juce::Colour(textColour) : juce::Colour(inactiveColour));
     carrierBendAmountSlider.setAlpha(
         trackingEnabled && bendEnabled ? 1.0f : 0.4f);
     carrierBendThresholdSlider.setAlpha(
-        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
+        trackingEnabled ? 1.0f : 0.4f);
     bendTimeSlider.setEnabled(trackingEnabled && bendEnabled);
     bendTimeLabel.setColour(
         juce::Label::textColourId,
@@ -813,21 +814,21 @@ void Ringmod2AudioProcessorEditor::resized()
         width * 4 + 10, top + 25, width - 20, 140);
 
     // Carrier Bend controls: Bend Time is independent from pitch Glide.
-    carrierBendModeLabel.setBounds(10, 300, 175, 20);
-    carrierBendModeSelector.setBounds(10, 322, 175, 30);
-    carrierBendAmountLabel.setBounds(195, 300, 175, 20);
-    carrierBendAmountSlider.setBounds(195, 322, 175, 34);
-    carrierBendThresholdLabel.setBounds(380, 300, 190, 20);
-    carrierBendThresholdSlider.setBounds(380, 322, 190, 34);
-    inputLevelMeter.setBounds(380, 359, 190, 34);
-    bendTimeLabel.setBounds(580, 300, 170, 20);
-    bendTimeSlider.setBounds(580, 322, 170, 34);
+    carrierBendModeLabel.setBounds(10, 305, 175, 20);
+    carrierBendModeSelector.setBounds(10, 327, 175, 30);
+    carrierBendAmountLabel.setBounds(195, 305, 175, 20);
+    carrierBendAmountSlider.setBounds(195, 327, 175, 34);
+    carrierBendThresholdLabel.setBounds(380, 305, 190, 20);
+    carrierBendThresholdSlider.setBounds(380, 327, 190, 34);
+    inputLevelMeter.setBounds(380, 364, 190, 34);
+    bendTimeLabel.setBounds(580, 305, 170, 20);
+    bendTimeSlider.setBounds(580, 327, 170, 34);
 
     // Second row: generators side by side
     for (int slot = 0; slot < 2; ++slot)
     {
         generators[static_cast<size_t>(slot)].area = juce::Rectangle<int>(
-            10 + slot * 375, 410, 365, 165);
+            10 + slot * 375, 415, 365, 165);
         layoutGenerator(slot);
     }
 
