@@ -479,6 +479,13 @@ Ringmod2AudioProcessor::createParameterLayout()
         -30.0f,
         juce::AudioParameterFloatAttributes().withLabel("dBFS")));
 
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "carrierBendTime", 1 },
+        "Bend Time",
+        juce::NormalisableRange<float>(0.0f, 500.0f, 1.0f),
+        0.0f,
+        juce::AudioParameterFloatAttributes().withLabel("ms")));
+
     juce::NormalisableRange<float> fmRange(1.0f, 5000.0f, 0.1f);
     fmRange.setSkewForCentre(200.0f);
 
@@ -822,6 +829,7 @@ void Ringmod2AudioProcessor::prepareToPlay(
     bendStepRatio = 1.0f;
     bendElapsedSamples = 0;
     bendDurationSamples = 0;
+    inputLevelDb.store(-60.0f, std::memory_order_relaxed);
 
     for (auto& state : channelState)
     {
@@ -873,6 +881,8 @@ void Ringmod2AudioProcessor::processBlock(
 
     const float glideMs =
         parameters.getRawParameterValue("glide")->load();
+    const float bendTimeMs =
+        parameters.getRawParameterValue("carrierBendTime")->load();
 
     const bool pitchTracking =
         parameters.getRawParameterValue("pitchTracking")->load() > 0.5f;
@@ -1017,7 +1027,7 @@ void Ringmod2AudioProcessor::processBlock(
                             : bendStartHz / bendRatio);
 
                     bendDurationSamples = static_cast<int64_t>(
-                        std::round(glideMs * 0.001
+                        std::round(bendTimeMs * 0.001
                             * hostSampleRate));
 
                     bendElapsedSamples = 0;
@@ -1035,6 +1045,12 @@ void Ringmod2AudioProcessor::processBlock(
             }
         }
     }
+
+    const float inputLevel = juce::Decibels::gainToDecibels(
+        inputEnvelope, -60.0f);
+    inputLevelDb.store(
+        juce::jlimit(-60.0f, 0.0f, inputLevel),
+        std::memory_order_relaxed);
 
     const float manualFrequency =
         parameters.getRawParameterValue("frequency")->load();
