@@ -1,11 +1,20 @@
-
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
 
 namespace
 {
     constexpr float twoTo32 = 4294967296.0f;
     constexpr float inverseTwo31 = 1.0f / 2147483648.0f;
+
+    // Maximum bounded half-width (in cycles) for SMOOTH on Square and Sawtooth.
+    // At SMOOTH = 100%:
+    // - Square keeps 68% flat plateaus at exact +1 / -1 with 16% C1-smooth edges.
+    // - Sawtooth keeps 84% exact linear ramp with 16% C1-smooth cyclic reset.
+    constexpr float maxSmoothWidth = 0.08f;
 
     // Original sine approximation. Kept unchanged for Shape = 0%.
     float ringModSine(uint32_t phase)
@@ -36,6 +45,9 @@ namespace
 
         return 4.0f * x - 4.0f;
     }
+
+    // Standard 2-sample PolyBLEP residual (also forms a C1-continuous,
+    // overshoot-free transition shaping kernel when evaluated at width w >= dt).
     float polyBlep(float t, float dt)
     {
         if (dt <= 0.0f)
@@ -54,6 +66,23 @@ namespace
         }
 
         return 0.0f;
+    }
+
+    // Computes effective PolyBLEP transition half-width for Square / Sawtooth.
+    // - At smooth <= 0.0f: returns dt identically (exact Ringmod2 1.3 behavior).
+    // - For smooth > 0.0f: grows monotonically without dead zone toward
+    //   max(dt, maxSmoothWidth), never shrinking below dt so anti-aliasing is
+    //   always preserved at high frequencies.
+    float smoothedTransitionWidth(float dt, float smooth)
+    {
+        if (smooth <= 0.0f)
+            return dt;
+
+        const float clampedSmooth = juce::jlimit(0.0f, 1.0f, smooth);
+        const float shaped = clampedSmooth * std::sqrt(clampedSmooth); // smooth^1.5
+        const float target = juce::jmax(dt, maxSmoothWidth);
+
+        return juce::jlimit(0.000001f, 0.499f, dt + shaped * (target - dt));
     }
 
     // Partial ratios of the inharmonic cluster at 100% spread.
@@ -101,86 +130,275 @@ namespace
             static_cast<int64_t>(offset * twoTo32)));
     }
 
-   
     float flushState(float value)
     {
         return (std::abs(value) < 1.0e-20f || std::abs(value) > 16.0f)
             ? 0.0f : value;
     }
 
-    float detectPitchYIN(
-        const float* samples,
-        int size,
-        float sampleRate,
-        float& confidence)
+    template <size_t N>
+    void buildBitReversalTable(std::array<uint16_t, N>& table)
     {
-        constexpr float threshold = 0.15f;
-        constexpr float minFrequency = 60.0f;
-        constexpr float maxFrequency = 1200.0f;
+        int bits = 0;
+        for (size_t n = N; n > 1; n >>= 1)
+            ++bits;
 
-        const int minTau = static_cast<int>(sampleRate / maxFrequency);
-
-        const int maxTau = juce::jmin(
-            size / 2 - 1,
-            static_cast<int>(sampleRate / minFrequency));
-
-        confidence = 0.0f;
-
-        if (maxTau <= minTau)
-            return 0.0f;
-
-        float runningSum = 0.0f;
-        float value = 0.0f;
-        int selectedTau = 0;
-
-        for (int tau = 1; tau <= maxTau; ++tau)
+        for (size_t i = 0; i < N; ++i)
         {
-            // Independent partial sums let the CPU run them in parallel.
-            float acc[8] = {};
+            size_t reversed = 0;
+            size_t x = i;
 
-            for (int i = 0; i + 8 <= size / 2; i += 8)
+            for (int b = 0; b < bits; ++b)
             {
-                for (int j = 0; j < 8; ++j)
-                {
-                    const float delta = samples[i + j] - samples[i + j + tau];
-                    acc[j] += delta * delta;
-                }
+                reversed = (reversed << 1) | (x & 1u);
+                x >>= 1;
             }
 
-            const float sum = ((acc[0] + acc[1]) + (acc[2] + acc[3]))
-                + ((acc[4] + acc[5]) + (acc[6] + acc[7]));
+            table[i] = static_cast<uint16_t>(reversed);
+        }
+    }
+}
 
-            runningSum += sum;
+//==============================================================================
+void Ringmod2AudioProcessor::initPitchFftTables()
+{
+    buildBitReversalTable(bitRevFull);
+    buildBitReversalTable(bitRevHalf);
 
-            const float normalised =
-                sum * tau / juce::jmax(runningSum, 1.0e-12f);
+    // Store exp(+2 * pi * i * k / pitchBufferSize) for k = 0..pitchHalfSize-1.
+    // Forward FFT uses -sin; inverse FFT uses +sin.
+    constexpr double twoPiOverN =
+        2.0 * juce::MathConstants<double>::pi / static_cast<double>(pitchBufferSize);
 
-            if (selectedTau == 0)
+    for (int k = 0; k < pitchHalfSize; ++k)
+    {
+        const double angle = twoPiOverN * static_cast<double>(k);
+        twiddleCos[static_cast<size_t>(k)] = std::cos(angle);
+        twiddleSin[static_cast<size_t>(k)] = std::sin(angle);
+    }
+}
+
+void Ringmod2AudioProcessor::runComplexFft(
+    double* real,
+    double* imag,
+    int size,
+    const uint16_t* bitRev,
+    bool inverse) const
+{
+    for (int i = 0; i < size; ++i)
+    {
+        const int j = static_cast<int>(bitRev[static_cast<size_t>(i)]);
+        if (i < j)
+        {
+            std::swap(real[i], real[j]);
+            std::swap(imag[i], imag[j]);
+        }
+    }
+
+    const double sinSign = inverse ? 1.0 : -1.0;
+
+    for (int len = 2; len <= size; len <<= 1)
+    {
+        const int halfLen = len >> 1;
+        const int stride = pitchBufferSize / len;
+
+        for (int i = 0; i < size; i += len)
+        {
+            for (int k = 0; k < halfLen; ++k)
             {
-                if (tau >= minTau && normalised < threshold)
-                {
-                    selectedTau = tau;
-                    value = normalised;
-                }
+                const auto twIdx = static_cast<size_t>(k * stride);
+                const double wr = twiddleCos[twIdx];
+                const double wi = sinSign * twiddleSin[twIdx];
+
+                const int idx1 = i + k;
+                const int idx2 = idx1 + halfLen;
+
+                const double uReal = real[idx1];
+                const double uImag = imag[idx1];
+                const double vReal = real[idx2];
+                const double vImag = imag[idx2];
+
+                const double tReal = vReal * wr - vImag * wi;
+                const double tImag = vReal * wi + vImag * wr;
+
+                real[idx1] = uReal + tReal;
+                imag[idx1] = uImag + tImag;
+                real[idx2] = uReal - tReal;
+                imag[idx2] = uImag - tImag;
             }
-            else if (normalised < value)
+        }
+    }
+
+    if (inverse)
+    {
+        const double invSize = 1.0 / static_cast<double>(size);
+        for (int i = 0; i < size; ++i)
+        {
+            real[i] *= invSize;
+            imag[i] *= invSize;
+        }
+    }
+}
+
+float Ringmod2AudioProcessor::detectPitchYIN(
+    const float* samples,
+    float sampleRate,
+    float& confidence)
+{
+    constexpr int size = pitchBufferSize;
+    constexpr int half = pitchHalfSize;
+    constexpr float threshold = 0.15f;
+    constexpr float minFrequency = 60.0f;
+    constexpr float maxFrequency = 1200.0f;
+
+    const int minTau = static_cast<int>(sampleRate / maxFrequency);
+
+    const int maxTau = juce::jmin(
+        half - 1,
+        static_cast<int>(sampleRate / minFrequency));
+
+    confidence = 0.0f;
+
+    if (maxTau <= minTau)
+        return 0.0f;
+
+    // Single pass: build prefix sum of squared samples and pack two real
+    // vectors into one complex buffer z[n] = a[n] + i * b[n]:
+    //   a[n] = samples[n] for n < half, else 0   (zero-padded for exact linear corr)
+    //   b[n] = samples[n] for n < size
+    double energyAcc = 0.0;
+    energyPrefix[0] = 0.0;
+
+    for (int n = 0; n < half; ++n)
+    {
+        const double x = static_cast<double>(samples[n]);
+        fftReal[static_cast<size_t>(n)] = x;
+        fftImag[static_cast<size_t>(n)] = x;
+        energyAcc += x * x;
+        energyPrefix[static_cast<size_t>(n + 1)] = energyAcc;
+    }
+
+    for (int n = half; n < size; ++n)
+    {
+        const double x = static_cast<double>(samples[n]);
+        fftReal[static_cast<size_t>(n)] = 0.0;
+        fftImag[static_cast<size_t>(n)] = x;
+        energyAcc += x * x;
+        energyPrefix[static_cast<size_t>(n + 1)] = energyAcc;
+    }
+
+    // Silence guard: skip FFT on digital silence (~ -106 dBFS RMS over window).
+    // Also avoids the 0/0 spurious 1200 Hz detection on exact digital zeros.
+    if (energyAcc < 1.0e-12)
+        return 0.0f;
+
+    // Forward complex FFT (size 2048) computes both A[k] and B[k] at once.
+    runComplexFft(fftReal.data(), fftImag.data(), size, bitRevFull.data(), false);
+
+    // Unpack A[k] and B[k] using Hermitian symmetry and form C[k] = B[k] * conj(A[k]).
+    specReal[0] = fftImag[0] * fftReal[0];
+    specImag[0] = 0.0;
+
+    const auto halfIdx = static_cast<size_t>(half);
+    specReal[halfIdx] = fftImag[halfIdx] * fftReal[halfIdx];
+    specImag[halfIdx] = 0.0;
+
+    for (int k = 1; k < half; ++k)
+    {
+        const auto ku = static_cast<size_t>(k);
+        const auto mk = static_cast<size_t>(size - k);
+
+        const double zr = fftReal[ku];
+        const double zi = fftImag[ku];
+        const double zmr = fftReal[mk];
+        const double zmi = fftImag[mk];
+
+        const double ar = 0.5 * (zr + zmr);
+        const double ai = 0.5 * (zi - zmi);
+        const double br = 0.5 * (zi + zmi);
+        const double bi = 0.5 * (zmr - zr);
+
+        specReal[ku] = br * ar + bi * ai;
+        specImag[ku] = bi * ar - br * ai;
+    }
+
+    // Half-size real inverse FFT (size 1024 complex) reusing fftReal/fftImag.
+    // Packs the Hermitian spectrum C[0..half] so output is interleaved:
+    //   R(2*m) = fftReal[m],  R(2*m + 1) = fftImag[m].
+    for (int k = 0; k < half; ++k)
+    {
+        const auto ku = static_cast<size_t>(k);
+        const auto mk = static_cast<size_t>(half - k);
+
+        const double c1r = specReal[ku];
+        const double c1i = specImag[ku];
+        const double c2r = specReal[mk];
+        const double c2i = -specImag[mk];
+
+        const double sr = c1r + c2r;
+        const double si = c1i + c2i;
+        const double dr = c1r - c2r;
+        const double di = c1i - c2i;
+
+        // j * exp(+2 * pi * j * k / size) = (-sin) + j * (cos)
+        const double twr = -twiddleSin[ku];
+        const double twi = twiddleCos[ku];
+
+        fftReal[ku] = 0.5 * (sr + dr * twr - di * twi);
+        fftImag[ku] = 0.5 * (si + dr * twi + di * twr);
+    }
+
+    runComplexFft(fftReal.data(), fftImag.data(), half, bitRevHalf.data(), true);
+
+    // Exact YIN difference function: d(tau) = E0 + E(tau) - 2 * R(tau),
+    // followed by the identical CMND and first-dip selection from v1.3.
+    const double e0 = energyPrefix[halfIdx];
+    double runningSum = 0.0;
+    float value = 0.0f;
+    int selectedTau = 0;
+
+    for (int tau = 1; tau <= maxTau; ++tau)
+    {
+        const double eTau = energyPrefix[static_cast<size_t>(tau + half)]
+                          - energyPrefix[static_cast<size_t>(tau)];
+
+        const auto idx = static_cast<size_t>(tau >> 1);
+        const double corr = ((tau & 1) == 0) ? fftReal[idx] : fftImag[idx];
+
+        double sum = e0 + eTau - 2.0 * corr;
+        if (sum < 0.0)
+            sum = 0.0;
+
+        runningSum += sum;
+
+        const float normalised = static_cast<float>(
+            sum * static_cast<double>(tau) / juce::jmax(runningSum, 1.0e-12));
+
+        if (selectedTau == 0)
+        {
+            if (tau >= minTau && normalised < threshold)
             {
                 selectedTau = tau;
                 value = normalised;
             }
-            else
-            {
-                break; // bottom of the first valid dip: nothing left to search
-            }
         }
-
-        if (selectedTau == 0)
-            return 0.0f;
-
-        confidence = juce::jlimit(0.0f, 1.0f, 1.0f - value);
-
-        return sampleRate / static_cast<float>(selectedTau);
+        else if (normalised < value)
+        {
+            selectedTau = tau;
+            value = normalised;
+        }
+        else
+        {
+            break; // bottom of the first valid dip: nothing left to search
+        }
     }
+
+    if (selectedTau == 0)
+        return 0.0f;
+
+    confidence = juce::jlimit(0.0f, 1.0f, 1.0f - value);
+
+    return sampleRate / static_cast<float>(selectedTau);
 }
 
 //==============================================================================
@@ -277,6 +495,7 @@ Ringmod2AudioProcessor::createParameterLayout()
         addFloat("FmDepth", "FM Depth", { 0.0f, 100.0f, 0.1f }, 35.0f, "%");
         addFloat("PdAmount", "PD Amount", { 0.0f, 100.0f, 0.1f }, 50.0f, "%");
         addFloat("Detune", "Detune", detuneRange, 25.0f, "ct");
+        addFloat("Smooth", "Smooth", { 0.0f, 100.0f, 0.1f }, 0.0f, "%");
     }
 
     return layout;
@@ -298,6 +517,8 @@ Ringmod2AudioProcessor::Ringmod2AudioProcessor()
     : parameters(*this, nullptr, "PARAMETERS", createParameterLayout())
 #endif
 {
+    initPitchFftTables();
+
     for (int slot = 0; slot < 2; ++slot)
     {
         const juce::String id = slot == 0 ? "a" : "b";
@@ -314,6 +535,7 @@ Ringmod2AudioProcessor::Ringmod2AudioProcessor()
         p.fmDepth = get(id + "FmDepth");
         p.pdAmount = get(id + "PdAmount");
         p.detune = get(id + "Detune");
+        p.smooth = get(id + "Smooth");
     }
 }
 
@@ -337,6 +559,7 @@ Ringmod2AudioProcessor::getGeneratorSettings(int slot) const
     s.fmDepth = p.fmDepth->load() * 0.01f;
     s.pdAmount = p.pdAmount->load() * 0.01f;
     s.detuneCents = p.detune->load();
+    s.smooth = p.smooth->load() * 0.01f;
     return s;
 }
 
@@ -352,10 +575,17 @@ float Ringmod2AudioProcessor::renderGenerator(
     {
         const float t = static_cast<float>(state.phase) / twoTo32;
         const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
+        const float w = (state.smooth <= 0.0f)
+            ? dt
+            : smoothedTransitionWidth(dt, state.smooth);
+
+        float tShifted = t + 0.5f;
+        if (tShifted >= 1.0f)
+            tShifted -= 1.0f;
 
         float value = (t < 0.5f) ? 1.0f : -1.0f;
-        value += polyBlep(t, dt);
-        value -= polyBlep(std::fmod(t + 0.5f, 1.0f), dt);
+        value += polyBlep(t, w);
+        value -= polyBlep(tShifted, w);
         return value;
     }
 
@@ -363,8 +593,11 @@ float Ringmod2AudioProcessor::renderGenerator(
     {
         const float t = static_cast<float>(state.phase) / twoTo32;
         const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
+        const float w = (state.smooth <= 0.0f)
+            ? dt
+            : smoothedTransitionWidth(dt, state.smooth);
 
-        return 2.0f * t - 1.0f - polyBlep(t, dt);
+        return 2.0f * t - 1.0f - polyBlep(t, w);
     }
 
     case fm:
@@ -415,10 +648,39 @@ float Ringmod2AudioProcessor::previewSample(
         return ringModTriangle(phase);
 
     case square:
-        return (phase < 0x80000000u) ? 1.0f : -1.0f;
+    {
+        const float t = static_cast<float>(phase) / twoTo32;
+        float value = (t < 0.5f) ? 1.0f : -1.0f;
+
+        if (s.smooth > 0.0f)
+        {
+            const float clamped = juce::jlimit(0.0f, 1.0f, s.smooth);
+            const float w = clamped * std::sqrt(clamped) * maxSmoothWidth;
+            float tShifted = t + 0.5f;
+            if (tShifted >= 1.0f)
+                tShifted -= 1.0f;
+
+            value += polyBlep(t, w);
+            value -= polyBlep(tShifted, w);
+        }
+
+        return value;
+    }
 
     case sawtooth:
-        return 2.0f * (static_cast<float>(phase) / twoTo32) - 1.0f;
+    {
+        const float t = static_cast<float>(phase) / twoTo32;
+        float value = 2.0f * t - 1.0f;
+
+        if (s.smooth > 0.0f)
+        {
+            const float clamped = juce::jlimit(0.0f, 1.0f, s.smooth);
+            const float w = clamped * std::sqrt(clamped) * maxSmoothWidth;
+            value -= polyBlep(t, w);
+        }
+
+        return value;
+    }
 
     case phaseDistortion:
         return distortedSine(phase, s.pdAmount);
@@ -565,7 +827,6 @@ bool Ringmod2AudioProcessor::isBusesLayoutSupported(
 #endif
 
 //==============================================================================
-
 void Ringmod2AudioProcessor::processBlock(
     juce::AudioBuffer<float>& buffer,
     juce::MidiBuffer& midiMessages)
@@ -576,27 +837,29 @@ void Ringmod2AudioProcessor::processBlock(
     const int numChannels = juce::jmin(buffer.getNumChannels(), 2);
     const int numSamples = buffer.getNumSamples();
 
+    if (numChannels <= 0 || numSamples <= 0)
+        return;
+
     const float glideMs =
         parameters.getRawParameterValue("glide")->load();
 
-    const bool analysisNeeded =
+    const bool pitchTracking =
         parameters.getRawParameterValue("pitchTracking")->load() > 0.5f;
+
+    const float* readCh0 = buffer.getReadPointer(0);
+    const float* readCh1 = (numChannels == 2) ? buffer.getReadPointer(1) : nullptr;
 
     // Feed pitch tracker with mono input before ring modulation.
     for (int i = 0; i < numSamples; ++i)
     {
-        float monoInput = 0.0f;
-
-        for (int channel = 0; channel < numChannels; ++channel)
-            monoInput += buffer.getReadPointer(channel)[i];
-
-        monoInput /= static_cast<float>(
-            juce::jmax(1, numChannels));
+        const float monoInput = (readCh1 != nullptr)
+            ? 0.5f * (readCh0[i] + readCh1[i])
+            : readCh0[i];
 
         pitchBuffer[static_cast<size_t>(pitchWritePosition)] = monoInput;
 
         pitchWritePosition =
-            (pitchWritePosition + 1) % pitchBufferSize;
+            (pitchWritePosition + 1) & (pitchBufferSize - 1);
 
         pitchSamplesCollected = juce::jmin(
             pitchSamplesCollected + 1,
@@ -609,25 +872,28 @@ void Ringmod2AudioProcessor::processBlock(
         {
             pitchSamplesSinceAnalysis = 0;
 
-            if (!analysisNeeded)
+            if (!pitchTracking)
                 continue;
 
-            std::array<float, pitchBufferSize> orderedBuffer{};
+            // Contiguous copy without modulo arithmetic.
+            const int firstLen = pitchBufferSize - pitchWritePosition;
+            std::copy_n(
+                pitchBuffer.data() + pitchWritePosition,
+                firstLen,
+                orderedPitchBuffer.data());
 
-            for (int n = 0; n < pitchBufferSize; ++n)
+            if (pitchWritePosition > 0)
             {
-                const int index =
-                    (pitchWritePosition + n) % pitchBufferSize;
-
-                orderedBuffer[static_cast<size_t>(n)] =
-                    pitchBuffer[static_cast<size_t>(index)];
+                std::copy_n(
+                    pitchBuffer.data(),
+                    pitchWritePosition,
+                    orderedPitchBuffer.data() + firstLen);
             }
 
             float confidence = 0.0f;
 
             detectedFrequency = detectPitchYIN(
-                orderedBuffer.data(),
-                pitchBufferSize,
+                orderedPitchBuffer.data(),
                 static_cast<float>(hostSampleRate),
                 confidence);
 
@@ -658,9 +924,6 @@ void Ringmod2AudioProcessor::processBlock(
 
     const float manualFrequency =
         parameters.getRawParameterValue("frequency")->load();
-
-    const bool pitchTracking =
-        parameters.getRawParameterValue("pitchTracking")->load() > 0.5f;
 
     const float ratio =
         parameters.getRawParameterValue("ratio")->load();
@@ -706,7 +969,7 @@ void Ringmod2AudioProcessor::processBlock(
     for (int channel = 0; channel < numChannels; ++channel)
     {
         auto* data = buffer.getWritePointer(channel);
-        auto& state = channelState[channel];
+        auto& state = channelState[static_cast<size_t>(channel)];
 
         if (!state.primed)
         {
@@ -727,6 +990,7 @@ void Ringmod2AudioProcessor::processBlock(
                 gen.fmDepth = s.fmDepth;
                 gen.pdAmount = s.pdAmount;
                 gen.detuneRatio = targetDetune[slot];
+                gen.smooth = s.smooth;
 
                 for (int n = 0; n < maxPartials; ++n)
                     gen.partialGain[static_cast<size_t>(n)] =
@@ -772,6 +1036,11 @@ void Ringmod2AudioProcessor::processBlock(
                 gen.fmDepth += k * (s.fmDepth - gen.fmDepth);
                 gen.pdAmount += k * (s.pdAmount - gen.pdAmount);
                 gen.detuneRatio += k * (targetDetune[slot] - gen.detuneRatio);
+                gen.smooth += k * (s.smooth - gen.smooth);
+
+                // Snap exactly to 0 so SMOOTH = 0 incurs no extra processing.
+                if (s.smooth <= 0.0f && gen.smooth < 1.0e-5f)
+                    gen.smooth = 0.0f;
 
                 // A new switch waits for the running crossfade to finish.
                 if (s.type != gen.type && gen.fade >= 1.0f)
@@ -858,7 +1127,6 @@ void Ringmod2AudioProcessor::processBlock(
     if (numChannels == 2)
         channelState[1].generators = channelState[0].generators;
 }
-
 
 //==============================================================================
 bool Ringmod2AudioProcessor::hasEditor() const

@@ -1,4 +1,3 @@
-
 #include "PluginEditor.h"
 #include <cmath>
 
@@ -9,6 +8,7 @@ namespace
     constexpr auto textColour = 0xffeeeeee;
     constexpr auto inactiveColour = 0xff626b70;
 }
+
 void PitchTrackingToggleButton::paintButton(
     juce::Graphics& g, bool, bool)
 {
@@ -69,6 +69,7 @@ void PitchTrackingToggleButton::paintButton(
         .withHeight(19.0f),
         juce::Justification::centred);
 }
+
 //==============================================================================
 Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     Ringmod2AudioProcessor& p)
@@ -110,7 +111,6 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
 
         setupGenerator(slot);
     }
-
 
     frequencySlider.setTextBoxStyle(
         juce::Slider::NoTextBox, false, 0, 0);
@@ -373,6 +373,7 @@ Ringmod2AudioProcessorEditor::~Ringmod2AudioProcessorEditor()
 {
     stopTimer();
 }
+
 void Ringmod2AudioProcessorEditor::updateFrequencyNoteLabel()
 {
     const double hz = frequencySlider.getValue();
@@ -399,6 +400,7 @@ void Ringmod2AudioProcessorEditor::updateFrequencyNoteLabel()
     frequencyNoteLabel.setText(
         text, juce::dontSendNotification);
 }
+
 void Ringmod2AudioProcessorEditor::populateFrequencyNoteSelector()
 {
     static const char* names[] = {
@@ -420,6 +422,7 @@ void Ringmod2AudioProcessorEditor::populateFrequencyNoteSelector()
     }
     frequencyNoteSelector.addItem("Custom", 97);
 }
+
 void Ringmod2AudioProcessorEditor::onFrequencyNoteSelected()
 {
     const int selectedId = frequencyNoteSelector.getSelectedId();
@@ -434,6 +437,7 @@ void Ringmod2AudioProcessorEditor::onFrequencyNoteSelected()
     frequencySlider.setValue(hz, juce::sendNotificationSync);
     selectingFrequencyNote = false;
 }
+
 //==============================================================================
 void Ringmod2AudioProcessorEditor::timerCallback()
 {
@@ -458,10 +462,6 @@ void Ringmod2AudioProcessorEditor::timerCallback()
     const auto trackingColour = trackingEnabled
         ? juce::Colour(textColour)
         : juce::Colour(inactiveColour);
-
-    const auto manualColour = trackingEnabled
-        ? juce::Colour(inactiveColour)
-        : juce::Colour(textColour);
 
     ratioLabel.setColour(
         juce::Label::textColourId, trackingColour);
@@ -491,10 +491,10 @@ void Ringmod2AudioProcessorEditor::timerCallback()
 void Ringmod2AudioProcessorEditor::setupGenerator(int slot)
 {
     static const char* suffixes[] =
-    { "Partials", "Spread", "FmFreq", "FmDepth", "PdAmount", "Detune" };
+    { "Partials", "Spread", "FmFreq", "FmDepth", "PdAmount", "Detune", "Smooth" };
     static const char* names[] =
-    { "PARTIALS", "SPREAD", "MOD FREQ", "DEPTH", "INTENSITY", "DETUNE" };
-    static const char* units[] = { "", " %", " Hz", " %", " %", " ct" };
+    { "PARTIALS", "SPREAD", "MOD FREQ", "DEPTH", "INTENSITY", "DETUNE", "SMOOTH" };
+    static const char* units[] = { "", " %", " Hz", " %", " %", " ct", " %" };
 
     auto& g = generators[static_cast<size_t>(slot)];
     const juce::String prefix = slot == 0 ? "a" : "b";
@@ -550,7 +550,8 @@ void Ringmod2AudioProcessorEditor::updateGeneratorVisibility(int slot)
         type == P::cluster, type == P::cluster,
         type == P::fm, type == P::fm,
         type == P::phaseDistortion,
-        type == P::dualCarrier
+        type == P::dualCarrier,
+        type == P::square || type == P::sawtooth
     };
 
     for (size_t i = 0; i < static_cast<size_t>(knobCount); ++i)
@@ -707,7 +708,7 @@ void Ringmod2AudioProcessorEditor::WaveformDisplay::setState(
             return x.type == y.type && x.partials == y.partials
                 && x.spread == y.spread && x.fmHz == y.fmHz
                 && x.fmDepth == y.fmDepth && x.pdAmount == y.pdAmount
-                && x.detuneCents == y.detuneCents;
+                && x.detuneCents == y.detuneCents && x.smooth == y.smooth;
         };
 
     // Redraw only when something visible has changed.
