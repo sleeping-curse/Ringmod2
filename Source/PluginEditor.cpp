@@ -775,7 +775,7 @@ void Ringmod2AudioProcessorEditor::updateGeneratorVisibility(int slot)
         type == P::fm, type == P::fm,
         type == P::phaseDistortion,
         type == P::dualCarrier,
-        type == P::square || type == P::sawtooth
+        type == P::triangle || type == P::square || type == P::sawtooth
     };
 
     for (size_t i = 0; i < static_cast<size_t>(knobCount); ++i)
@@ -931,24 +931,28 @@ void Ringmod2AudioProcessorEditor::resized()
         165, 490, getWidth() - 185, 105);
 
     // Carrier Bend section at the bottom.
-    carrierBendSectionTitle.setBounds(0, 625, getWidth(), 20);
+    carrierBendSectionTitle.setBounds(0, 632, getWidth(), 22);
 
-    carrierBendModeLabel.setBounds(15, 650, 150, 20);
-    carrierBendModeSelector.setBounds(15, 672, 150, 30);
-    carrierBendAmountLabel.setBounds(15, 708, 150, 20);
-    carrierBendAmountSlider.setBounds(15, 730, 150, 22);
+    // Four evenly spaced control groups, centred within the section.
+    constexpr int groupY = 660;
+    constexpr int labelHeight = 20;
 
-    carrierBendThresholdLabel.setBounds(175, 650, 175, 20);
-    carrierBendThresholdSlider.setBounds(175, 672, 175, 34);
-    inputLevelMeter.setBounds(175, 709, 175, 34);
+    carrierBendModeLabel.setBounds(25, groupY, 160, labelHeight);
+    carrierBendModeSelector.setBounds(25, groupY + 23, 160, 30);
+    carrierBendAmountLabel.setBounds(25, groupY + 59, 160, labelHeight);
+    carrierBendAmountSlider.setBounds(25, groupY + 81, 160, 22);
 
-    bendTimeLabel.setBounds(360, 650, 175, 20);
-    bendTimeSlider.setBounds(360, 672, 175, 34);
+    carrierBendThresholdLabel.setBounds(205, groupY, 165, labelHeight);
+    carrierBendThresholdSlider.setBounds(205, groupY + 23, 165, 34);
+    inputLevelMeter.setBounds(205, groupY + 60, 165, 34);
 
-    guitarFadeOutLabel.setBounds(545, 650, 200, 20);
-    guitarFadeOutSlider.setBounds(545, 672, 200, 34);
-    guitarFadeOutTimeLabel.setBounds(545, 708, 200, 20);
-    guitarFadeOutTimeSlider.setBounds(545, 730, 200, 22);
+    bendTimeLabel.setBounds(390, groupY, 165, labelHeight);
+    bendTimeSlider.setBounds(390, groupY + 23, 165, 34);
+
+    guitarFadeOutLabel.setBounds(575, groupY, 160, labelHeight);
+    guitarFadeOutSlider.setBounds(575, groupY + 23, 160, 34);
+    guitarFadeOutTimeLabel.setBounds(575, groupY + 60, 160, labelHeight);
+    guitarFadeOutTimeSlider.setBounds(575, groupY + 82, 160, 22);
 }
 
 //==============================================================================
