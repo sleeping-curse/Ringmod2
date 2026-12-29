@@ -10,6 +10,12 @@ public:
         bool highlighted, bool down) override;
 };
 
+class CarrierBendSwitch : public juce::Slider
+{
+public:
+    void paint(juce::Graphics& g) override;
+};
+
 class InputLevelMeter : public juce::Component
 {
 public:
@@ -47,7 +53,7 @@ private:
     juce::Slider guitarFadeOutSlider;
     juce::Slider guitarFadeOutTimeSlider;
     juce::Slider shapeSlider;
-    juce::ComboBox carrierBendModeSelector;
+    CarrierBendSwitch carrierBendModeSelector;
     juce::Slider carrierBendAmountSlider;
     juce::Slider carrierBendThresholdSlider;
     InputLevelMeter inputLevelMeter;
@@ -136,8 +142,7 @@ private:
     std::unique_ptr<SliderAttachment> shapeAttachment;
     std::unique_ptr<SliderAttachment> carrierBendAmountAttachment;
     std::unique_ptr<SliderAttachment> carrierBendThresholdAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
-        carrierBendModeAttachment;
+    std::unique_ptr<SliderAttachment> carrierBendModeAttachment;
 
     std::unique_ptr<ButtonAttachment> pitchTrackingAttachment;
 
