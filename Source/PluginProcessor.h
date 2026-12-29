@@ -57,7 +57,7 @@ public:
         float fmDepth = 0.35f;      // 0..1
         float pdAmount = 0.5f;      // 0..1
         float detuneCents = 25.0f;
-        float smooth = 0.0f;        // 0..1 (Square / Sawtooth only)
+        float smooth = 0.0f;        // 0..1 (Triangle / Square / Sawtooth)
     };
 
     static juce::StringArray getGeneratorNames();
