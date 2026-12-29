@@ -468,7 +468,7 @@ Ringmod2AudioProcessor::createParameterLayout()
     layout.add(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ "carrierBendAmount", 1 },
         "Carrier Bend Amount",
-        juce::NormalisableRange<float>(0.0f, 24.0f, 0.1f),
+        juce::NormalisableRange<float>(0.0f, 36.0f, 0.1f),
         12.0f,
         juce::AudioParameterFloatAttributes().withLabel("st")));
 
