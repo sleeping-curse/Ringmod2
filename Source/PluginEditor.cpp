@@ -496,7 +496,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
 
     startTimerHz(10);
 
-    setSize(760, 710);
+    setSize(760, 830);
 }
 
 //==============================================================================
@@ -627,8 +627,8 @@ void Ringmod2AudioProcessorEditor::timerCallback()
 
     carrierBendModeSelector.setEnabled(trackingEnabled);
     carrierBendAmountSlider.setEnabled(trackingEnabled && bendEnabled);
-    // Threshold remains adjustable in OFF so it can be prepared while watching the meter.
-    carrierBendThresholdSlider.setEnabled(trackingEnabled);
+    // Attack Threshold is only relevant while Carrier Bend is active.
+    carrierBendThresholdSlider.setEnabled(trackingEnabled && bendEnabled);
     carrierBendModeLabel.setColour(
         juce::Label::textColourId,
         trackingEnabled ? juce::Colour(textColour) : juce::Colour(inactiveColour));
@@ -638,12 +638,12 @@ void Ringmod2AudioProcessorEditor::timerCallback()
             ? juce::Colour(textColour) : juce::Colour(inactiveColour));
     carrierBendThresholdLabel.setColour(
         juce::Label::textColourId,
-        trackingEnabled
+        trackingEnabled && bendEnabled
             ? juce::Colour(textColour) : juce::Colour(inactiveColour));
     carrierBendAmountSlider.setAlpha(
         trackingEnabled && bendEnabled ? 1.0f : 0.4f);
     carrierBendThresholdSlider.setAlpha(
-        trackingEnabled ? 1.0f : 0.4f);
+        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
     bendTimeSlider.setEnabled(trackingEnabled && bendEnabled);
     bendTimeLabel.setColour(
         juce::Label::textColourId,
@@ -855,96 +855,100 @@ void Ringmod2AudioProcessorEditor::paint(juce::Graphics& g)
         1);
 
     g.setColour(juce::Colour(0xff343b40));
+
+    // Main controls section.
     g.drawRoundedRectangle(
-        juce::Rectangle<float>(5.0f, 294.0f,
-            static_cast<float>(getWidth() - 10), 113.0f),
+        juce::Rectangle<float>(5.0f, 65.0f,
+            static_cast<float>(getWidth() - 10), 220.0f),
         8.0f, 1.2f);
 
+    // Generator A and B sections.
     for (const auto& generator : generators)
         g.drawRoundedRectangle(generator.area.toFloat(), 8.0f, 1.0f);
+
+    // Shape and waveform preview section.
+    g.drawRoundedRectangle(
+        juce::Rectangle<float>(5.0f, 475.0f,
+            static_cast<float>(getWidth() - 10), 135.0f),
+        8.0f, 1.2f);
+
+    // Carrier Bend section, moved to the bottom.
+    g.drawRoundedRectangle(
+        juce::Rectangle<float>(5.0f, 620.0f,
+            static_cast<float>(getWidth() - 10), 195.0f),
+        8.0f, 1.2f);
 }
 
 //==============================================================================
 void Ringmod2AudioProcessorEditor::resized()
 {
     const int width = getWidth() / 6;
-    const int top = 75;
+    const int top = 85;
 
+    // Main controls section.
     frequencyLabel.setBounds(0, top, width, 25);
     mixLabel.setBounds(width, top, width, 25);
     levelLabel.setBounds(width * 2, top, width, 25);
     ratioLabel.setBounds(width * 3, top, width, 25);
     glideLabel.setBounds(width * 4, top, width, 25);
-    // Sixth column of the first row
     pitchTrackingButton.setBounds(
         width * 5 + 2, top + 45, width - 4, 105);
 
     frequencySlider.setBounds(
         10, top + 25, width - 20, 100);
-
     frequencyNoteLabel.setBounds(
         10, top + 130, width - 10, 22);
-
     frequencyNoteSelector.setBounds(
         10, top + 155, width - 20, 28);
-
     mixSlider.setBounds(
         width + 10, top + 25, width - 20, 140);
-
     levelSlider.setBounds(
         width * 2 + 10, top + 25, width - 20, 140);
 
-    // RATIO
     ratioSlider.setBounds(
         width * 3 + 10, top + 25, width - 20, 100);
-
     ratioIntervalLabel.setBounds(
         width * 3 + 5, top + 130, width - 10, 22);
-
     ratioPresets.setBounds(
         width * 3 + 10, top + 155, width - 20, 28);
-
     ratioWarningLabel.setBounds(
         width * 3 + 5, top + 187, width - 10, 40);
-
     glideSlider.setBounds(
         width * 4 + 10, top + 25, width - 20, 140);
 
-    // Carrier Bend section: all controls share one framed group.
-    carrierBendSectionTitle.setBounds(0, 286, getWidth(), 20);
-
-    // Left column: mode, with Amount directly underneath.
-    carrierBendModeLabel.setBounds(15, 305, 150, 20);
-    carrierBendModeSelector.setBounds(15, 327, 150, 30);
-    carrierBendAmountLabel.setBounds(15, 363, 150, 20);
-    carrierBendAmountSlider.setBounds(15, 385, 150, 22);
-
-    // Middle columns: Attack Threshold and Bend Time side by side.
-    carrierBendThresholdLabel.setBounds(175, 305, 175, 20);
-    carrierBendThresholdSlider.setBounds(175, 327, 175, 34);
-    inputLevelMeter.setBounds(175, 364, 175, 34);
-    bendTimeLabel.setBounds(360, 305, 175, 20);
-    bendTimeSlider.setBounds(360, 327, 175, 34);
-
-    // Right column: the two Guitar Fade Out controls stacked vertically.
-    guitarFadeOutLabel.setBounds(545, 305, 200, 20);
-    guitarFadeOutSlider.setBounds(545, 327, 200, 34);
-    guitarFadeOutTimeLabel.setBounds(545, 363, 200, 20);
-    guitarFadeOutTimeSlider.setBounds(545, 385, 200, 22);
-
-    // Second row: generators side by side
+    // Generator A and B sections.
     for (int slot = 0; slot < 2; ++slot)
     {
-        generators[static_cast<size_t>(slot)].area = juce::Rectangle<int>(
-            10 + slot * 375, 415, 365, 165);
+        generators[static_cast<size_t>(slot)].area =
+            juce::Rectangle<int>(10 + slot * 375, 300, 365, 165);
         layoutGenerator(slot);
     }
 
-    // Third row: shape and preview
-    shapeLabel.setBounds(10, 585, width, 22);
-    shapeSlider.setBounds(20, 607, width - 20, 90);
+    // Shape control and live waveform preview.
+    shapeLabel.setBounds(15, 485, 130, 22);
+    shapeSlider.setBounds(15, 507, 130, 90);
     waveformDisplay.setBounds(
-        width + 20, 590, getWidth() - width - 30, 105);
+        165, 490, getWidth() - 185, 105);
+
+    // Carrier Bend section at the bottom.
+    carrierBendSectionTitle.setBounds(0, 625, getWidth(), 20);
+
+    carrierBendModeLabel.setBounds(15, 650, 150, 20);
+    carrierBendModeSelector.setBounds(15, 672, 150, 30);
+    carrierBendAmountLabel.setBounds(15, 708, 150, 20);
+    carrierBendAmountSlider.setBounds(15, 730, 150, 22);
+
+    carrierBendThresholdLabel.setBounds(175, 650, 175, 20);
+    carrierBendThresholdSlider.setBounds(175, 672, 175, 34);
+    inputLevelMeter.setBounds(175, 709, 175, 34);
+
+    bendTimeLabel.setBounds(360, 650, 175, 20);
+    bendTimeSlider.setBounds(360, 672, 175, 34);
+
+    guitarFadeOutLabel.setBounds(545, 650, 200, 20);
+    guitarFadeOutSlider.setBounds(545, 672, 200, 34);
+    guitarFadeOutTimeLabel.setBounds(545, 708, 200, 20);
+    guitarFadeOutTimeSlider.setBounds(545, 730, 200, 22);
 }
 
 //==============================================================================
