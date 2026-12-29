@@ -812,6 +812,17 @@ void Ringmod2AudioProcessor::prepareToPlay(
 
     fadeStep = 1.0f / (0.010f * static_cast<float>(hostSampleRate));
 
+    inputEnvelope = 0.0f;
+    bendAttackArmed = true;
+    bendPending = false;
+    bendHasStarted = false;
+    bendActive = false;
+    bendStartHz = 440.0f;
+    bendTargetHz = 440.0f;
+    bendStepRatio = 1.0f;
+    bendElapsedSamples = 0;
+    bendDurationSamples = 0;
+
     for (auto& state : channelState)
     {
         state = {};
