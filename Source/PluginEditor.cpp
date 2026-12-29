@@ -586,6 +586,14 @@ void Ringmod2AudioProcessorEditor::timerCallback()
     bendTimeSlider.setAlpha(
         trackingEnabled && bendEnabled ? 1.0f : 0.4f);
 
+    guitarFadeOutSlider.setEnabled(trackingEnabled && bendEnabled);
+    guitarFadeOutLabel.setColour(
+        juce::Label::textColourId,
+        trackingEnabled && bendEnabled
+            ? juce::Colour(textColour) : juce::Colour(inactiveColour));
+    guitarFadeOutSlider.setAlpha(
+        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
+
     // Manual frequency: disabled while pitch tracking is active
     frequencySlider.setEnabled(!trackingEnabled);
     frequencyLabel.setColour(
