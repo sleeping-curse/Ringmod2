@@ -610,7 +610,15 @@ float Ringmod2AudioProcessor::renderGenerator(
     switch (type)
     {
     case triangle:
-        return ringModTriangle(state.phase);
+    {
+        const float triangle = ringModTriangle(state.phase);
+        if (state.smooth <= 0.0f)
+            return triangle;
+
+        const float sine = ringModSine(state.phase);
+        const float amount = juce::jlimit(0.0f, 1.0f, state.smooth);
+        return triangle + amount * (sine - triangle);
+    }
 
     case square:
     {
@@ -686,7 +694,15 @@ float Ringmod2AudioProcessor::previewSample(
     switch (s.type)
     {
     case triangle:
-        return ringModTriangle(phase);
+    {
+        const float triangle = ringModTriangle(phase);
+        const float amount = juce::jlimit(0.0f, 1.0f, s.smooth);
+        if (amount <= 0.0f)
+            return triangle;
+
+        const float sine = ringModSine(phase);
+        return triangle + amount * (sine - triangle);
+    }
 
     case square:
     {
