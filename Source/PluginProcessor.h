@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <array>
+#include <cstdint>
 
 class Ringmod2AudioProcessor : public juce::AudioProcessor
 {
@@ -55,6 +56,7 @@ public:
         float fmDepth = 0.35f;      // 0..1
         float pdAmount = 0.5f;      // 0..1
         float detuneCents = 25.0f;
+        float smooth = 0.0f;        // 0..1 (Square / Sawtooth only)
     };
 
     static juce::StringArray getGeneratorNames();
@@ -74,7 +76,6 @@ private:
         uint32_t modulatorPhase = 0;
         std::array<uint32_t, maxPartials> partialPhase{};
         std::array<float, maxPartials> partialGain{};
-       
 
         // Smoothed settings
         float spread = 0.0f;
@@ -82,6 +83,7 @@ private:
         float fmDepth = 0.0f;
         float pdAmount = 0.0f;
         float detuneRatio = 1.0f;
+        float smooth = 0.0f;
 
         // Click-free generator switching
         int type = sine;
@@ -101,12 +103,32 @@ private:
         bool primed = false;
     };
 
-    // Pitch tracker (YIN)
+    // Pitch tracker (FFT-accelerated YIN, self-contained, zero allocations)
     static constexpr int pitchBufferSize = 2048;
+    static constexpr int pitchHalfSize = pitchBufferSize / 2;
     static constexpr int pitchHopSize = 512;
 
     std::array<float, pitchBufferSize> pitchBuffer{};
-    std::array<float, pitchBufferSize / 2> yinDifference{};
+    std::array<float, pitchBufferSize> orderedPitchBuffer{};
+
+    // Pre-allocated FFT / energy workspace (per-instance, thread-safe)
+    std::array<double, pitchBufferSize + 1> energyPrefix{};
+    std::array<double, pitchBufferSize> fftReal{};
+    std::array<double, pitchBufferSize> fftImag{};
+    std::array<double, pitchHalfSize + 1> specReal{};
+    std::array<double, pitchHalfSize + 1> specImag{};
+
+    // Precomputed FFT lookup tables (constant after construction)
+    std::array<double, pitchHalfSize> twiddleCos{};
+    std::array<double, pitchHalfSize> twiddleSin{};
+    std::array<uint16_t, pitchBufferSize> bitRevFull{};
+    std::array<uint16_t, pitchHalfSize> bitRevHalf{};
+
+    void initPitchFftTables();
+    void runComplexFft(double* real, double* imag, int size,
+        const uint16_t* bitRev, bool inverse) const;
+    float detectPitchYIN(const float* samples, float sampleRate,
+        float& confidence);
 
     int pitchWritePosition = 0;
     int pitchSamplesCollected = 0;
@@ -115,7 +137,7 @@ private:
     float detectedFrequency = 0.0f;
     float smoothedFrequency = 0.0f;
 
-    // Input signal detection
+    // Input signal detection (kept from 1.3)
     float inputEnvelope = 0.0f;
     bool inputIsActive = false;
 
@@ -130,6 +152,7 @@ private:
         std::atomic<float>* fmDepth = nullptr;
         std::atomic<float>* pdAmount = nullptr;
         std::atomic<float>* detune = nullptr;
+        std::atomic<float>* smooth = nullptr;
     };
 
     std::array<GeneratorPointers, 2> generatorParameters{};

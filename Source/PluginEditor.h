@@ -1,14 +1,15 @@
-
 #pragma once
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+
 class PitchTrackingToggleButton : public juce::ToggleButton
 {
 public:
     void paintButton(juce::Graphics& g,
         bool highlighted, bool down) override;
 };
+
 class Ringmod2AudioProcessorEditor : public juce::AudioProcessorEditor,
     private juce::Timer
 {
@@ -49,8 +50,8 @@ private:
     juce::Label glideLabel;
     juce::Label shapeLabel;
 
-    // Generators A and B
-    static constexpr int knobCount = 6;
+    // Generators A and B (Partials, Spread, FM Freq, FM Depth, PD Amount, Detune, Smooth)
+    static constexpr int knobCount = 7;
 
     struct GeneratorControls
     {
