@@ -6,6 +6,8 @@ Ringmod2 is an audio effect by **Sleeping Curse FX**. It combines two independen
 
 The project is open source and released under the GNU Affero General Public License v3.0.
 
+<img width="758" height="830" alt="image" src="https://github.com/user-attachments/assets/c52e175a-adfc-4ab1-a8c6-7695106dc4bf" />
+
 ## Download
 
 The latest release is **[Ringmod2 v1.5.0](https://github.com/sleeping-curse/Ringmod2/releases/tag/v1.5.0)**.
