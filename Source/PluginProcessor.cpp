@@ -70,6 +70,33 @@ namespace
         return positiveTip ? roundedTip : -roundedTip;
     }
 
+    float smoothedSquare(uint32_t phase, float phaseIncrement, float smooth)
+    {
+        const float t = static_cast<float>(phase) / twoTo32;
+        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
+        const float width = smooth <= 0.0f
+            ? dt : smoothedTransitionWidth(dt, smooth);
+
+        float shifted = t + 0.5f;
+        if (shifted >= 1.0f)
+            shifted -= 1.0f;
+
+        float value = (t < 0.5f) ? 1.0f : -1.0f;
+        value += polyBlep(t, width);
+        value -= polyBlep(shifted, width);
+        return value;
+    }
+
+    float smoothedSawtooth(uint32_t phase, float phaseIncrement, float smooth)
+    {
+        const float t = static_cast<float>(phase) / twoTo32;
+        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
+        const float width = smooth <= 0.0f
+            ? dt : smoothedTransitionWidth(dt, smooth);
+
+        return 2.0f * t - 1.0f - polyBlep(t, width);
+    }
+
     // Standard 2-sample PolyBLEP residual (also forms a C1-continuous,
     // overshoot-free transition shaping kernel when evaluated at width w >= dt).
     float polyBlep(float t, float dt)
@@ -639,33 +666,10 @@ float Ringmod2AudioProcessor::renderGenerator(
     }
 
     case square:
-    {
-        const float t = static_cast<float>(state.phase) / twoTo32;
-        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
-        const float w = (state.smooth <= 0.0f)
-            ? dt
-            : smoothedTransitionWidth(dt, state.smooth);
-
-        float tShifted = t + 0.5f;
-        if (tShifted >= 1.0f)
-            tShifted -= 1.0f;
-
-        float value = (t < 0.5f) ? 1.0f : -1.0f;
-        value += polyBlep(t, w);
-        value -= polyBlep(tShifted, w);
-        return value;
-    }
+        return smoothedSquare(state.phase, phaseIncrement, state.smooth);
 
     case sawtooth:
-    {
-        const float t = static_cast<float>(state.phase) / twoTo32;
-        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
-        const float w = (state.smooth <= 0.0f)
-            ? dt
-            : smoothedTransitionWidth(dt, state.smooth);
-
-        return 2.0f * t - 1.0f - polyBlep(t, w);
-    }
+        return smoothedSawtooth(state.phase, phaseIncrement, state.smooth);
 
     case fm:
         return fmSine(state.phase, state.modulatorPhase,
@@ -717,39 +721,10 @@ float Ringmod2AudioProcessor::previewSample(
     }
 
     case square:
-    {
-        const float t = static_cast<float>(phase) / twoTo32;
-        float value = (t < 0.5f) ? 1.0f : -1.0f;
-
-        if (s.smooth > 0.0f)
-        {
-            const float clamped = juce::jlimit(0.0f, 1.0f, s.smooth);
-            const float w = clamped * std::sqrt(clamped) * maxSmoothWidth;
-            float tShifted = t + 0.5f;
-            if (tShifted >= 1.0f)
-                tShifted -= 1.0f;
-
-            value += polyBlep(t, w);
-            value -= polyBlep(tShifted, w);
-        }
-
-        return value;
-    }
+        return smoothedSquare(phase, 0.0f, s.smooth);
 
     case sawtooth:
-    {
-        const float t = static_cast<float>(phase) / twoTo32;
-        float value = 2.0f * t - 1.0f;
-
-        if (s.smooth > 0.0f)
-        {
-            const float clamped = juce::jlimit(0.0f, 1.0f, s.smooth);
-            const float w = clamped * std::sqrt(clamped) * maxSmoothWidth;
-            value -= polyBlep(t, w);
-        }
-
-        return value;
-    }
+        return smoothedSawtooth(phase, 0.0f, s.smooth);
 
     case phaseDistortion:
         return distortedSine(phase, s.pdAmount);
