@@ -70,6 +70,37 @@ void PitchTrackingToggleButton::paintButton(
         juce::Justification::centred);
 }
 
+void CarrierBendSwitch::paint(juce::Graphics& g)
+{
+    auto bounds = getLocalBounds().toFloat();
+    constexpr float gap = 3.0f;
+    const float segmentWidth = (bounds.getWidth() - 2.0f * gap) / 3.0f;
+    const int selected = juce::jlimit(0, 2, juce::roundToInt(getValue()));
+    static const char* labels[] = { "OFF", "UP", "DOWN" };
+
+    for (int i = 0; i < 3; ++i)
+    {
+        auto segment = juce::Rectangle<float>(
+            bounds.getX() + i * (segmentWidth + gap),
+            bounds.getY(), segmentWidth, bounds.getHeight());
+
+        const bool active = i == selected;
+        g.setColour(active
+            ? juce::Colour(0xff244e40)
+            : juce::Colour(0xff293237));
+        g.fillRoundedRectangle(segment, 5.0f);
+
+        g.setColour(active
+            ? juce::Colour(0xff65d6a5)
+            : juce::Colour(0xff626b70));
+        g.drawRoundedRectangle(segment, 5.0f, active ? 2.0f : 1.0f);
+
+        g.setFont(juce::Font(juce::FontOptions(12.0f).withStyle("Bold")));
+        g.drawFittedText(labels[i], segment.toNearestInt(),
+            juce::Justification::centred, 1);
+    }
+}
+
 //==============================================================================
 Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     Ringmod2AudioProcessor& p)
@@ -125,11 +156,10 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     guitarFadeOutTimeSlider.setTextBoxStyle(
         juce::Slider::TextBoxRight, false, 58, 22);
 
-    carrierBendModeSelector.addItem("OFF", 1);
-    carrierBendModeSelector.addItem("CARRIER BEND UP", 2);
-    carrierBendModeSelector.addItem("CARRIER BEND DOWN", 3);
-    carrierBendModeSelector.setJustificationType(
-        juce::Justification::centred);
+    carrierBendModeSelector.setSliderStyle(juce::Slider::LinearHorizontal);
+    carrierBendModeSelector.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    carrierBendModeSelector.setRange(0.0, 2.0, 1.0);
+    carrierBendModeSelector.setSliderSnapsToMousePosition(true);
 
     for (int slot = 0; slot < 2; ++slot)
     {
@@ -325,7 +355,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
             audioProcessor.parameters, "shape", shapeSlider);
 
     carrierBendModeAttachment =
-        std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+        std::make_unique<SliderAttachment>(
             audioProcessor.parameters, "carrierBend", carrierBendModeSelector);
 
     carrierBendAmountAttachment =
