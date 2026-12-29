@@ -104,6 +104,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupSlider(glideSlider);
     setupSlider(bendTimeSlider);
     setupSlider(guitarFadeOutSlider);
+    setupSlider(guitarFadeOutTimeSlider);
     setupSlider(shapeSlider);
     setupSlider(carrierBendAmountSlider);
     setupSlider(carrierBendThresholdSlider);
@@ -120,6 +121,9 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     guitarFadeOutSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     guitarFadeOutSlider.setTextBoxStyle(
         juce::Slider::TextBoxRight, false, 52, 22);
+    guitarFadeOutTimeSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    guitarFadeOutTimeSlider.setTextBoxStyle(
+        juce::Slider::TextBoxRight, false, 58, 22);
 
     carrierBendModeSelector.addItem("OFF", 1);
     carrierBendModeSelector.addItem("CARRIER BEND UP", 2);
@@ -150,6 +154,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     glideSlider.setTextValueSuffix(" ms");
     bendTimeSlider.setTextValueSuffix(" ms");
     guitarFadeOutSlider.setTextValueSuffix(" %");
+    guitarFadeOutTimeSlider.setTextValueSuffix(" ms");
     carrierBendAmountSlider.setTextValueSuffix(" st");
     carrierBendThresholdSlider.setTextValueSuffix(" dBFS");
 
@@ -177,6 +182,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupLabel(carrierBendModeLabel, "MODE");
     setupLabel(carrierBendSectionTitle, "CARRIER BEND");
     setupLabel(guitarFadeOutLabel, "GUITAR FADE OUT");
+    setupLabel(guitarFadeOutTimeLabel, "FADE OUT TIME");
     setupLabel(carrierBendAmountLabel, "AMOUNT");
     setupLabel(carrierBendThresholdLabel, "ATTACK THRESHOLD");
 
@@ -244,6 +250,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     addAndMakeVisible(glideSlider);
     addAndMakeVisible(bendTimeSlider);
     addAndMakeVisible(guitarFadeOutSlider);
+    addAndMakeVisible(guitarFadeOutTimeSlider);
     addAndMakeVisible(shapeSlider);
     addAndMakeVisible(carrierBendModeSelector);
     addAndMakeVisible(carrierBendAmountSlider);
@@ -260,6 +267,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     addAndMakeVisible(carrierBendModeLabel);
     addAndMakeVisible(carrierBendSectionTitle);
     addAndMakeVisible(guitarFadeOutLabel);
+    addAndMakeVisible(guitarFadeOutTimeLabel);
     addAndMakeVisible(carrierBendAmountLabel);
     addAndMakeVisible(carrierBendThresholdLabel);
 
@@ -307,6 +315,10 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     guitarFadeOutAttachment =
         std::make_unique<SliderAttachment>(
             audioProcessor.parameters, "guitarFadeOut", guitarFadeOutSlider);
+
+    guitarFadeOutTimeAttachment =
+        std::make_unique<SliderAttachment>(
+            audioProcessor.parameters, "guitarFadeOutTime", guitarFadeOutTimeSlider);
 
     shapeAttachment =
         std::make_unique<SliderAttachment>(
@@ -587,11 +599,16 @@ void Ringmod2AudioProcessorEditor::timerCallback()
         trackingEnabled && bendEnabled ? 1.0f : 0.4f);
 
     guitarFadeOutSlider.setEnabled(trackingEnabled && bendEnabled);
+    guitarFadeOutTimeSlider.setEnabled(trackingEnabled && bendEnabled);
+    const auto fadeControlColour = trackingEnabled && bendEnabled
+        ? juce::Colour(textColour) : juce::Colour(inactiveColour);
     guitarFadeOutLabel.setColour(
-        juce::Label::textColourId,
-        trackingEnabled && bendEnabled
-            ? juce::Colour(textColour) : juce::Colour(inactiveColour));
+        juce::Label::textColourId, fadeControlColour);
+    guitarFadeOutTimeLabel.setColour(
+        juce::Label::textColourId, fadeControlColour);
     guitarFadeOutSlider.setAlpha(
+        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
+    guitarFadeOutTimeSlider.setAlpha(
         trackingEnabled && bendEnabled ? 1.0f : 0.4f);
 
     // Manual frequency: disabled while pitch tracking is active
@@ -840,18 +857,26 @@ void Ringmod2AudioProcessorEditor::resized()
         width * 4 + 10, top + 25, width - 20, 140);
 
     // Carrier Bend section: all controls share one framed group.
-    carrierBendSectionTitle.setBounds(18, 286, 180, 20);
-    carrierBendModeLabel.setBounds(15, 305, 140, 20);
-    carrierBendModeSelector.setBounds(15, 327, 140, 30);
-    carrierBendAmountLabel.setBounds(165, 305, 135, 20);
-    carrierBendAmountSlider.setBounds(165, 327, 135, 34);
-    carrierBendThresholdLabel.setBounds(310, 305, 190, 20);
-    carrierBendThresholdSlider.setBounds(310, 327, 190, 34);
-    inputLevelMeter.setBounds(310, 364, 190, 34);
-    bendTimeLabel.setBounds(510, 305, 105, 20);
-    bendTimeSlider.setBounds(510, 327, 105, 34);
-    guitarFadeOutLabel.setBounds(625, 305, 120, 20);
-    guitarFadeOutSlider.setBounds(625, 327, 120, 34);
+    carrierBendSectionTitle.setBounds(0, 286, getWidth(), 20);
+
+    // Left column: mode, with Amount directly underneath.
+    carrierBendModeLabel.setBounds(15, 305, 150, 20);
+    carrierBendModeSelector.setBounds(15, 327, 150, 30);
+    carrierBendAmountLabel.setBounds(15, 363, 150, 20);
+    carrierBendAmountSlider.setBounds(15, 385, 150, 22);
+
+    // Middle columns: Attack Threshold and Bend Time side by side.
+    carrierBendThresholdLabel.setBounds(175, 305, 175, 20);
+    carrierBendThresholdSlider.setBounds(175, 327, 175, 34);
+    inputLevelMeter.setBounds(175, 364, 175, 34);
+    bendTimeLabel.setBounds(360, 305, 175, 20);
+    bendTimeSlider.setBounds(360, 327, 175, 34);
+
+    // Right column: the two Guitar Fade Out controls stacked vertically.
+    guitarFadeOutLabel.setBounds(545, 305, 200, 20);
+    guitarFadeOutSlider.setBounds(545, 327, 200, 34);
+    guitarFadeOutTimeLabel.setBounds(545, 363, 200, 20);
+    guitarFadeOutTimeSlider.setBounds(545, 385, 200, 22);
 
     // Second row: generators side by side
     for (int slot = 0; slot < 2; ++slot)
