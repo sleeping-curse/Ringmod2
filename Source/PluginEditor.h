@@ -10,6 +10,28 @@ public:
         bool highlighted, bool down) override;
 };
 
+class CarrierBendSwitch : public juce::Slider
+{
+public:
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& event) override;
+    void mouseDrag(const juce::MouseEvent& event) override;
+
+private:
+    void selectPositionFromX(int x);
+};
+
+class InputLevelMeter : public juce::Component
+{
+public:
+    void setLevels(float inputDb, float thresholdDb);
+    void paint(juce::Graphics& g) override;
+
+private:
+    float inputDb = -60.0f;
+    float thresholdDb = -30.0f;
+};
+
 class Ringmod2AudioProcessorEditor : public juce::AudioProcessorEditor,
     private juce::Timer
 {
@@ -32,7 +54,14 @@ private:
     juce::Slider levelSlider;
     juce::Slider ratioSlider;
     juce::Slider glideSlider;
+    juce::Slider bendTimeSlider;
+    juce::Slider guitarFadeOutSlider;
+    juce::Slider guitarFadeOutTimeSlider;
     juce::Slider shapeSlider;
+    CarrierBendSwitch carrierBendModeSelector;
+    juce::Slider carrierBendAmountSlider;
+    juce::Slider carrierBendThresholdSlider;
+    InputLevelMeter inputLevelMeter;
 
     juce::ComboBox ratioPresets;
     juce::Label ratioIntervalLabel;
@@ -48,7 +77,14 @@ private:
     juce::Label levelLabel;
     juce::Label ratioLabel;
     juce::Label glideLabel;
+    juce::Label bendTimeLabel;
+    juce::Label guitarFadeOutLabel;
+    juce::Label guitarFadeOutTimeLabel;
+    juce::Label carrierBendSectionTitle;
     juce::Label shapeLabel;
+    juce::Label carrierBendModeLabel;
+    juce::Label carrierBendAmountLabel;
+    juce::Label carrierBendThresholdLabel;
 
     // Generators A and B (Partials, Spread, FM Freq, FM Depth, PD Amount, Detune, Smooth)
     static constexpr int knobCount = 7;
@@ -105,7 +141,13 @@ private:
     std::unique_ptr<SliderAttachment> levelAttachment;
     std::unique_ptr<SliderAttachment> ratioAttachment;
     std::unique_ptr<SliderAttachment> glideAttachment;
+    std::unique_ptr<SliderAttachment> bendTimeAttachment;
+    std::unique_ptr<SliderAttachment> guitarFadeOutAttachment;
+    std::unique_ptr<SliderAttachment> guitarFadeOutTimeAttachment;
     std::unique_ptr<SliderAttachment> shapeAttachment;
+    std::unique_ptr<SliderAttachment> carrierBendAmountAttachment;
+    std::unique_ptr<SliderAttachment> carrierBendThresholdAttachment;
+    std::unique_ptr<SliderAttachment> carrierBendModeAttachment;
 
     std::unique_ptr<ButtonAttachment> pitchTrackingAttachment;
 

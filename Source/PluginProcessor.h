@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <array>
+#include <atomic>
 #include <cstdint>
 
 class Ringmod2AudioProcessor : public juce::AudioProcessor
@@ -56,13 +57,18 @@ public:
         float fmDepth = 0.35f;      // 0..1
         float pdAmount = 0.5f;      // 0..1
         float detuneCents = 25.0f;
-        float smooth = 0.0f;        // 0..1 (Square / Sawtooth only)
+        float smooth = 0.0f;        // 0..1 (Triangle / Square / Sawtooth)
     };
 
     static juce::StringArray getGeneratorNames();
 
     // slot: 0 = A, 1 = B. Lock-free and allocation-free.
     GeneratorSettings getGeneratorSettings(int slot) const;
+
+    float getInputLevelDb() const noexcept
+    {
+        return inputLevelDb.load(std::memory_order_relaxed);
+    }
 
     // Deterministic waveform for the editor preview (not used by the audio path).
     static float previewSample(const GeneratorSettings& settings,
@@ -137,9 +143,24 @@ private:
     float detectedFrequency = 0.0f;
     float smoothedFrequency = 0.0f;
 
-    // Input signal detection (kept from 1.3)
+    // Input signal detection and lock-free level meter.
     float inputEnvelope = 0.0f;
+    std::atomic<float> inputLevelDb{ -60.0f };
     bool inputIsActive = false;
+
+    // Carrier Bend state (shared by both stereo channels).
+    bool bendAttackArmed = true;
+    bool bendPending = false;
+    bool bendHasStarted = false;
+    bool bendActive = false;
+    float bendStartHz = 440.0f;
+    float bendTargetHz = 440.0f;
+    float bendStepRatio = 1.0f;
+    int64_t bendElapsedSamples = 0;
+    int64_t bendDurationSamples = 0;
+    int64_t guitarFadeElapsedSamples = 0;
+    float guitarFadeGain = 1.0f;
+    bool guitarFadeHasStarted = false;
 
     std::array<ChannelState, 2> channelState{};
 

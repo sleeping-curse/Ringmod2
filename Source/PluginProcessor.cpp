@@ -46,6 +46,31 @@ namespace
         return 4.0f * x - 4.0f;
     }
 
+    // Rounds only the triangle's two tips. The straight flanks remain unchanged.
+    // The parabolic cap joins the original linear sides with matching slope.
+    float smoothedTriangle(uint32_t phase, float smooth)
+    {
+        const float triangle = ringModTriangle(phase);
+        if (smooth <= 0.0f)
+            return triangle;
+
+        constexpr float maxTipHalfWidth = 0.08f;
+        const float amount = juce::jlimit(0.0f, 1.0f, smooth);
+        const float width = maxTipHalfWidth * std::sqrt(amount);
+        const float x = static_cast<float>(phase) / twoTo32;
+        const bool positiveTip = x < 0.5f;
+        const float distance = std::abs(x - (positiveTip ? 0.25f : 0.75f));
+
+        if (distance >= width)
+            return triangle;
+
+        const float roundedTip = 1.0f - 2.0f * width
+            - 2.0f * distance * distance / width;
+
+        return positiveTip ? roundedTip : -roundedTip;
+    }
+
+
     // Standard 2-sample PolyBLEP residual (also forms a C1-continuous,
     // overshoot-free transition shaping kernel when evaluated at width w >= dt).
     float polyBlep(float t, float dt)
@@ -83,6 +108,33 @@ namespace
         const float target = juce::jmax(dt, maxSmoothWidth);
 
         return juce::jlimit(0.000001f, 0.499f, dt + shaped * (target - dt));
+    }
+
+    float smoothedSquare(uint32_t phase, float phaseIncrement, float smooth)
+    {
+        const float t = static_cast<float>(phase) / twoTo32;
+        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
+        const float width = smooth <= 0.0f
+            ? dt : smoothedTransitionWidth(dt, smooth);
+
+        float shifted = t + 0.5f;
+        if (shifted >= 1.0f)
+            shifted -= 1.0f;
+
+        float value = (t < 0.5f) ? 1.0f : -1.0f;
+        value += polyBlep(t, width);
+        value -= polyBlep(shifted, width);
+        return value;
+    }
+
+    float smoothedSawtooth(uint32_t phase, float phaseIncrement, float smooth)
+    {
+        const float t = static_cast<float>(phase) / twoTo32;
+        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
+        const float width = smooth <= 0.0f
+            ? dt : smoothedTransitionWidth(dt, smooth);
+
+        return 2.0f * t - 1.0f - polyBlep(t, width);
     }
 
     // Partial ratios of the inharmonic cluster at 100% spread.
@@ -459,6 +511,47 @@ Ringmod2AudioProcessor::createParameterLayout()
         0.0f,
         juce::AudioParameterFloatAttributes().withLabel("ms")));
 
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ "carrierBend", 1 },
+        "Carrier Bend",
+        juce::StringArray{ "Off", "Carrier Bend Up", "Carrier Bend Down" },
+        0));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "carrierBendAmount", 1 },
+        "Carrier Bend Amount",
+        juce::NormalisableRange<float>(0.0f, 36.0f, 0.1f),
+        12.0f,
+        juce::AudioParameterFloatAttributes().withLabel("st")));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "carrierBendThreshold", 1 },
+        "Attack Threshold",
+        juce::NormalisableRange<float>(-60.0f, 0.0f, 0.1f),
+        -30.0f,
+        juce::AudioParameterFloatAttributes().withLabel("dBFS")));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "carrierBendTime", 1 },
+        "Bend Time",
+        juce::NormalisableRange<float>(0.0f, 2000.0f, 1.0f),
+        0.0f,
+        juce::AudioParameterFloatAttributes().withLabel("ms")));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "guitarFadeOut", 1 },
+        "Guitar Fade Out",
+        juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f),
+        0.0f,
+        juce::AudioParameterFloatAttributes().withLabel("%")));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "guitarFadeOutTime", 1 },
+        "Fade Out Time",
+        juce::NormalisableRange<float>(0.0f, 500.0f, 1.0f),
+        100.0f,
+        juce::AudioParameterFloatAttributes().withLabel("ms")));
+
     juce::NormalisableRange<float> fmRange(1.0f, 5000.0f, 0.1f);
     fmRange.setSkewForCentre(200.0f);
 
@@ -569,36 +662,15 @@ float Ringmod2AudioProcessor::renderGenerator(
     switch (type)
     {
     case triangle:
-        return ringModTriangle(state.phase);
+    {
+        return smoothedTriangle(state.phase, state.smooth);
+    }
 
     case square:
-    {
-        const float t = static_cast<float>(state.phase) / twoTo32;
-        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
-        const float w = (state.smooth <= 0.0f)
-            ? dt
-            : smoothedTransitionWidth(dt, state.smooth);
-
-        float tShifted = t + 0.5f;
-        if (tShifted >= 1.0f)
-            tShifted -= 1.0f;
-
-        float value = (t < 0.5f) ? 1.0f : -1.0f;
-        value += polyBlep(t, w);
-        value -= polyBlep(tShifted, w);
-        return value;
-    }
+        return smoothedSquare(state.phase, phaseIncrement, state.smooth);
 
     case sawtooth:
-    {
-        const float t = static_cast<float>(state.phase) / twoTo32;
-        const float dt = juce::jlimit(0.000001f, 0.499f, phaseIncrement);
-        const float w = (state.smooth <= 0.0f)
-            ? dt
-            : smoothedTransitionWidth(dt, state.smooth);
-
-        return 2.0f * t - 1.0f - polyBlep(t, w);
-    }
+        return smoothedSawtooth(state.phase, phaseIncrement, state.smooth);
 
     case fm:
         return fmSine(state.phase, state.modulatorPhase,
@@ -645,42 +717,15 @@ float Ringmod2AudioProcessor::previewSample(
     switch (s.type)
     {
     case triangle:
-        return ringModTriangle(phase);
+    {
+        return smoothedTriangle(phase, s.smooth);
+    }
 
     case square:
-    {
-        const float t = static_cast<float>(phase) / twoTo32;
-        float value = (t < 0.5f) ? 1.0f : -1.0f;
-
-        if (s.smooth > 0.0f)
-        {
-            const float clamped = juce::jlimit(0.0f, 1.0f, s.smooth);
-            const float w = clamped * std::sqrt(clamped) * maxSmoothWidth;
-            float tShifted = t + 0.5f;
-            if (tShifted >= 1.0f)
-                tShifted -= 1.0f;
-
-            value += polyBlep(t, w);
-            value -= polyBlep(tShifted, w);
-        }
-
-        return value;
-    }
+        return smoothedSquare(phase, 0.0f, s.smooth);
 
     case sawtooth:
-    {
-        const float t = static_cast<float>(phase) / twoTo32;
-        float value = 2.0f * t - 1.0f;
-
-        if (s.smooth > 0.0f)
-        {
-            const float clamped = juce::jlimit(0.0f, 1.0f, s.smooth);
-            const float w = clamped * std::sqrt(clamped) * maxSmoothWidth;
-            value -= polyBlep(t, w);
-        }
-
-        return value;
-    }
+        return smoothedSawtooth(phase, 0.0f, s.smooth);
 
     case phaseDistortion:
         return distortedSine(phase, s.pdAmount);
@@ -792,6 +837,21 @@ void Ringmod2AudioProcessor::prepareToPlay(
 
     fadeStep = 1.0f / (0.010f * static_cast<float>(hostSampleRate));
 
+    inputEnvelope = 0.0f;
+    bendAttackArmed = true;
+    bendPending = false;
+    bendHasStarted = false;
+    bendActive = false;
+    bendStartHz = 440.0f;
+    bendTargetHz = 440.0f;
+    bendStepRatio = 1.0f;
+    bendElapsedSamples = 0;
+    bendDurationSamples = 0;
+    guitarFadeElapsedSamples = 0;
+    guitarFadeGain = 1.0f;
+    guitarFadeHasStarted = false;
+    inputLevelDb.store(-60.0f, std::memory_order_relaxed);
+
     for (auto& state : channelState)
     {
         state = {};
@@ -842,9 +902,45 @@ void Ringmod2AudioProcessor::processBlock(
 
     const float glideMs =
         parameters.getRawParameterValue("glide")->load();
+    const float bendTimeMs =
+        parameters.getRawParameterValue("carrierBendTime")->load();
 
     const bool pitchTracking =
         parameters.getRawParameterValue("pitchTracking")->load() > 0.5f;
+
+    const int bendMode = juce::roundToInt(
+        parameters.getRawParameterValue("carrierBend")->load());
+    const float bendAmount =
+        parameters.getRawParameterValue("carrierBendAmount")->load();
+    const float attackThresholdDb =
+        parameters.getRawParameterValue("carrierBendThreshold")->load();
+    const float attackThresholdGain =
+        juce::Decibels::decibelsToGain(attackThresholdDb);
+    const float ratio =
+        parameters.getRawParameterValue("ratio")->load();
+    const float guitarFadeOut =
+        parameters.getRawParameterValue("guitarFadeOut")->load();
+    const float guitarFadeOutTimeMs =
+        parameters.getRawParameterValue("guitarFadeOutTime")->load();
+    const int64_t guitarFadeDurationSamples = static_cast<int64_t>(
+        std::round(guitarFadeOutTimeMs * 0.001 * hostSampleRate));
+    const float targetDryGain = 1.0f - guitarFadeOut * 0.01f;
+
+    const float envelopeRelease = std::exp(
+        -1.0f / (0.050f * static_cast<float>(hostSampleRate)));
+    int bendStartOffset = -1;
+
+    if (bendMode == 0 || !pitchTracking)
+    {
+        bendPending = false;
+        bendHasStarted = false;
+        bendActive = false;
+        bendElapsedSamples = 0;
+        bendAttackArmed = true;
+        guitarFadeElapsedSamples = 0;
+        guitarFadeGain = 1.0f;
+        guitarFadeHasStarted = false;
+    }
 
     const float* readCh0 = buffer.getReadPointer(0);
     const float* readCh1 = (numChannels == 2) ? buffer.getReadPointer(1) : nullptr;
@@ -855,6 +951,28 @@ void Ringmod2AudioProcessor::processBlock(
         const float monoInput = (readCh1 != nullptr)
             ? 0.5f * (readCh0[i] + readCh1[i])
             : readCh0[i];
+
+        // Peak envelope avoids re-arming at every waveform zero crossing.
+        inputEnvelope = juce::jmax(
+            std::abs(monoInput), inputEnvelope * envelopeRelease);
+
+        // Attack detection uses the dry input, before ring modulation.
+        // A new attack cancels the previous bend and waits for a fresh YIN result.
+        if (bendMode != 0 && pitchTracking)
+        {
+            if (inputEnvelope < attackThresholdGain)
+            {
+                bendAttackArmed = true;
+            }
+            else if (bendAttackArmed)
+            {
+                bendAttackArmed = false;
+                bendPending = true;
+                bendHasStarted = false;
+                bendActive = false;
+                bendElapsedSamples = 0;
+            }
+        }
 
         pitchBuffer[static_cast<size_t>(pitchWritePosition)] = monoInput;
 
@@ -902,8 +1020,11 @@ void Ringmod2AudioProcessor::processBlock(
 
             if (detectedFrequency > 0.0f)
             {
-                if (smoothedFrequency <= 0.0f || glideMs <= 0.0f)
+                if (smoothedFrequency <= 0.0f || glideMs <= 0.0f
+                    || (bendMode != 0 && bendPending))
                 {
+                    // A pending bend starts from the fresh note immediately.
+                    // Otherwise Glide keeps its normal pitch-smoothing role.
                     smoothedFrequency = detectedFrequency;
                 }
                 else
@@ -918,15 +1039,54 @@ void Ringmod2AudioProcessor::processBlock(
                     smoothedFrequency += alpha
                         * (detectedFrequency - smoothedFrequency);
                 }
+
+                if (bendPending && bendMode != 0)
+                {
+                    // Restart Guitar Fade Out only when YIN confirms the new bend.
+                    guitarFadeElapsedSamples = 0;
+                    guitarFadeGain = 1.0f;
+                    guitarFadeHasStarted = false;
+
+                    bendStartHz = juce::jlimit(
+                        20.0f, 5000.0f, detectedFrequency * ratio);
+
+                    const float bendRatio = std::pow(
+                        2.0f, bendAmount / 12.0f);
+
+                    bendTargetHz = juce::jlimit(
+                        20.0f, 5000.0f,
+                        bendMode == 1
+                            ? bendStartHz * bendRatio
+                            : bendStartHz / bendRatio);
+
+                    bendDurationSamples = static_cast<int64_t>(
+                        std::round(bendTimeMs * 0.001
+                            * hostSampleRate));
+
+                    bendElapsedSamples = 0;
+                    bendStepRatio = bendDurationSamples > 0
+                        ? std::pow(
+                            bendTargetHz / bendStartHz,
+                            1.0f / static_cast<float>(bendDurationSamples))
+                        : 1.0f;
+
+                    bendHasStarted = true;
+                    bendActive = bendDurationSamples > 0;
+                    bendPending = false;
+                    bendStartOffset = i;
+                }
             }
         }
     }
 
+    const float inputLevel = juce::Decibels::gainToDecibels(
+        inputEnvelope, -60.0f);
+    inputLevelDb.store(
+        juce::jlimit(-60.0f, 0.0f, inputLevel),
+        std::memory_order_relaxed);
+
     const float manualFrequency =
         parameters.getRawParameterValue("frequency")->load();
-
-    const float ratio =
-        parameters.getRawParameterValue("ratio")->load();
 
     const float targetShape =
         parameters.getRawParameterValue("shape")->load() * 0.01f;
@@ -1008,15 +1168,92 @@ void Ringmod2AudioProcessor::processBlock(
         float increment = state.increment;
         float mix = state.mix;
         float gain = state.gain;
+        float dryGain = guitarFadeGain;
 
         float previousInput = state.previousInput;
         float previousOutput = state.previousOutput;
 
+        // Both channels derive the same carrier trajectory from shared state.
+        float bendFrequency = bendStartHz;
+        int64_t localBendElapsed = bendElapsedSamples;
+
+        if (bendActive && bendStartOffset < 0 && bendDurationSamples > 0)
+        {
+            bendFrequency = bendStartHz * std::pow(
+                bendStepRatio, static_cast<float>(bendElapsedSamples));
+        }
+        else if (bendStartOffset >= 0)
+        {
+            localBendElapsed = 0;
+        }
+
         for (int i = 0; i < numSamples; ++i)
         {
-            increment += k * (targetIncrement - increment);
+            if (bendMode != 0 && bendHasStarted)
+            {
+                const bool beforeNewBend = bendStartOffset >= 0
+                    && i < bendStartOffset;
+
+                if (beforeNewBend)
+                {
+                    increment += k * (targetIncrement - increment);
+                }
+                else if (!bendActive)
+                {
+                    increment = bendTargetHz
+                        * twoTo32 / static_cast<float>(hostSampleRate);
+                }
+                else
+                {
+                    if (bendStartOffset >= 0 && i == bendStartOffset)
+                    {
+                        bendFrequency = bendStartHz;
+                        localBendElapsed = 0;
+                    }
+
+                    if (localBendElapsed >= bendDurationSamples)
+                        bendFrequency = bendTargetHz;
+
+                    increment = bendFrequency
+                        * twoTo32 / static_cast<float>(hostSampleRate);
+
+                    if (localBendElapsed < bendDurationSamples)
+                    {
+                        bendFrequency *= bendStepRatio;
+                        ++localBendElapsed;
+                    }
+                }
+            }
+            else
+            {
+                increment += k * (targetIncrement - increment);
+            }
+
             mix += k * (targetMix - mix);
             gain += k * (targetGain - gain);
+
+            if (bendStartOffset >= 0 && i >= bendStartOffset)
+            {
+                const int64_t fadeSamples =
+                    static_cast<int64_t>(i - bendStartOffset + 1);
+                const float progress = guitarFadeDurationSamples <= 0
+                    ? 1.0f
+                    : juce::jlimit(0.0f, 1.0f,
+                        static_cast<float>(fadeSamples)
+                            / static_cast<float>(guitarFadeDurationSamples));
+                dryGain = 1.0f + (targetDryGain - 1.0f) * progress;
+            }
+            else if (bendStartOffset < 0 && guitarFadeHasStarted
+                && bendHasStarted)
+            {
+                const int64_t fadeSamples = guitarFadeElapsedSamples + i + 1;
+                const float progress = guitarFadeDurationSamples <= 0
+                    ? 1.0f
+                    : juce::jlimit(0.0f, 1.0f,
+                        static_cast<float>(fadeSamples)
+                            / static_cast<float>(guitarFadeDurationSamples));
+                dryGain = 1.0f + (targetDryGain - 1.0f) * progress;
+            }
 
             shape += k * (targetShape - shape);
 
@@ -1111,8 +1348,9 @@ void Ringmod2AudioProcessor::processBlock(
             previousInput = input;
             previousOutput = filtered;
 
-            data[i] =
-                (input + mix * (filtered * carrier - input)) * gain;
+            const float dry = input * dryGain;
+            const float wet = filtered * carrier;
+            data[i] = (dry * (1.0f - mix) + wet * mix) * gain;
         }
 
         state.shape = shape;
@@ -1121,6 +1359,41 @@ void Ringmod2AudioProcessor::processBlock(
         state.gain = gain;
         state.previousInput = previousInput;
         state.previousOutput = flushState(previousOutput);
+    }
+
+    if (bendActive)
+    {
+        const int64_t samplesElapsedThisBlock = bendStartOffset >= 0
+            ? static_cast<int64_t>(juce::jmax(0, numSamples - bendStartOffset))
+            : static_cast<int64_t>(numSamples);
+
+        bendElapsedSamples += samplesElapsedThisBlock;
+
+        if (bendElapsedSamples >= bendDurationSamples)
+        {
+            bendElapsedSamples = bendDurationSamples;
+            bendActive = false;
+        }
+    }
+
+    if (bendStartOffset >= 0)
+        guitarFadeHasStarted = true;
+
+    if (bendMode != 0 && pitchTracking
+        && guitarFadeHasStarted && bendHasStarted)
+    {
+        const int64_t fadeSamplesThisBlock = bendStartOffset >= 0
+            ? static_cast<int64_t>(juce::jmax(0, numSamples - bendStartOffset))
+            : static_cast<int64_t>(numSamples);
+
+        guitarFadeElapsedSamples += fadeSamplesThisBlock;
+
+        const float progress = guitarFadeDurationSamples <= 0
+            ? 1.0f
+            : juce::jlimit(0.0f, 1.0f,
+                static_cast<float>(guitarFadeElapsedSamples)
+                    / static_cast<float>(guitarFadeDurationSamples));
+        guitarFadeGain = 1.0f + (targetDryGain - 1.0f) * progress;
     }
 
     // Keep oscillator phase coherent between left and right channels.
