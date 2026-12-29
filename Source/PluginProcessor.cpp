@@ -486,6 +486,13 @@ Ringmod2AudioProcessor::createParameterLayout()
         0.0f,
         juce::AudioParameterFloatAttributes().withLabel("ms")));
 
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "guitarFadeOut", 1 },
+        "Guitar Fade Out",
+        juce::NormalisableRange<float>(0.0f, 100.0f, 0.1f),
+        0.0f,
+        juce::AudioParameterFloatAttributes().withLabel("%")));
+
     juce::NormalisableRange<float> fmRange(1.0f, 5000.0f, 0.1f);
     fmRange.setSkewForCentre(200.0f);
 
@@ -829,6 +836,8 @@ void Ringmod2AudioProcessor::prepareToPlay(
     bendStepRatio = 1.0f;
     bendElapsedSamples = 0;
     bendDurationSamples = 0;
+    guitarFadeGain = 1.0f;
+    guitarFadeHasStarted = false;
     inputLevelDb.store(-60.0f, std::memory_order_relaxed);
 
     for (auto& state : channelState)
@@ -897,6 +906,9 @@ void Ringmod2AudioProcessor::processBlock(
         juce::Decibels::decibelsToGain(attackThresholdDb);
     const float ratio =
         parameters.getRawParameterValue("ratio")->load();
+    const float guitarFadeOut =
+        parameters.getRawParameterValue("guitarFadeOut")->load();
+    const float targetDryGain = 1.0f - guitarFadeOut * 0.01f;
 
     const float envelopeRelease = std::exp(
         -1.0f / (0.050f * static_cast<float>(hostSampleRate)));
@@ -909,6 +921,8 @@ void Ringmod2AudioProcessor::processBlock(
         bendActive = false;
         bendElapsedSamples = 0;
         bendAttackArmed = true;
+        guitarFadeGain = 1.0f;
+        guitarFadeHasStarted = false;
     }
 
     const float* readCh0 = buffer.getReadPointer(0);
@@ -1132,6 +1146,7 @@ void Ringmod2AudioProcessor::processBlock(
         float increment = state.increment;
         float mix = state.mix;
         float gain = state.gain;
+        float dryGain = guitarFadeGain;
 
         float previousInput = state.previousInput;
         float previousOutput = state.previousOutput;
@@ -1194,6 +1209,35 @@ void Ringmod2AudioProcessor::processBlock(
 
             mix += k * (targetMix - mix);
             gain += k * (targetGain - gain);
+
+            if (bendStartOffset >= 0 && i >= bendStartOffset)
+            {
+                if (bendDurationSamples <= 0)
+                    dryGain = targetDryGain;
+                else
+                {
+                    const float progress = juce::jlimit(
+                        0.0f, 1.0f,
+                        static_cast<float>(i - bendStartOffset + 1)
+                            / static_cast<float>(bendDurationSamples));
+                    dryGain = 1.0f + (targetDryGain - 1.0f) * progress;
+                }
+            }
+            else if (bendStartOffset < 0 && guitarFadeHasStarted
+                && bendHasStarted)
+            {
+                if (bendDurationSamples <= 0
+                    || bendElapsedSamples >= bendDurationSamples)
+                    dryGain = targetDryGain;
+                else
+                {
+                    const float progress = juce::jlimit(
+                        0.0f, 1.0f,
+                        static_cast<float>(bendElapsedSamples + i + 1)
+                            / static_cast<float>(bendDurationSamples));
+                    dryGain = 1.0f + (targetDryGain - 1.0f) * progress;
+                }
+            }
 
             shape += k * (targetShape - shape);
 
@@ -1288,8 +1332,9 @@ void Ringmod2AudioProcessor::processBlock(
             previousInput = input;
             previousOutput = filtered;
 
-            data[i] =
-                (input + mix * (filtered * carrier - input)) * gain;
+            const float dry = input * dryGain;
+            const float wet = filtered * carrier;
+            data[i] = (dry * (1.0f - mix) + wet * mix) * gain;
         }
 
         state.shape = shape;
@@ -1312,6 +1357,24 @@ void Ringmod2AudioProcessor::processBlock(
         {
             bendElapsedSamples = bendDurationSamples;
             bendActive = false;
+        }
+    }
+
+    if (bendStartOffset >= 0)
+        guitarFadeHasStarted = true;
+
+    if (bendMode != 0 && pitchTracking
+        && guitarFadeHasStarted && bendHasStarted)
+    {
+        if (bendDurationSamples <= 0)
+            guitarFadeGain = targetDryGain;
+        else
+        {
+            const float progress = juce::jlimit(
+                0.0f, 1.0f,
+                static_cast<float>(bendElapsedSamples)
+                    / static_cast<float>(bendDurationSamples));
+            guitarFadeGain = 1.0f + (targetDryGain - 1.0f) * progress;
         }
     }
 
