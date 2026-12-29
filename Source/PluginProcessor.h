@@ -158,6 +158,8 @@ private:
     float bendStepRatio = 1.0f;
     int64_t bendElapsedSamples = 0;
     int64_t bendDurationSamples = 0;
+    float guitarFadeGain = 1.0f;
+    bool guitarFadeHasStarted = false;
 
     std::array<ChannelState, 2> channelState{};
 
