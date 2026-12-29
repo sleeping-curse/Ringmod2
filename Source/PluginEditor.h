@@ -14,6 +14,11 @@ class CarrierBendSwitch : public juce::Slider
 {
 public:
     void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& event) override;
+    void mouseDrag(const juce::MouseEvent& event) override;
+
+private:
+    void selectPositionFromX(int x);
 };
 
 class InputLevelMeter : public juce::Component
