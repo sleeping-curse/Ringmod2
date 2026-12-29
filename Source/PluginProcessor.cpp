@@ -989,14 +989,11 @@ void Ringmod2AudioProcessor::processBlock(
 
             if (detectedFrequency > 0.0f)
             {
-                if (bendMode != 0)
+                if (smoothedFrequency <= 0.0f || glideMs <= 0.0f
+                    || (bendMode != 0 && bendPending))
                 {
-                    // Carrier Bend starts from the fresh detected note;
-                    // normal pitch-tracking glide must not delay the attack.
-                    smoothedFrequency = detectedFrequency;
-                }
-                else if (smoothedFrequency <= 0.0f || glideMs <= 0.0f)
-                {
+                    // A pending bend starts from the fresh note immediately.
+                    // Otherwise Glide keeps its normal pitch-smoothing role.
                     smoothedFrequency = detectedFrequency;
                 }
                 else
