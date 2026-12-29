@@ -33,6 +33,9 @@ private:
     juce::Slider ratioSlider;
     juce::Slider glideSlider;
     juce::Slider shapeSlider;
+    juce::ComboBox carrierBendModeSelector;
+    juce::Slider carrierBendAmountSlider;
+    juce::Slider carrierBendThresholdSlider;
 
     juce::ComboBox ratioPresets;
     juce::Label ratioIntervalLabel;
@@ -49,6 +52,9 @@ private:
     juce::Label ratioLabel;
     juce::Label glideLabel;
     juce::Label shapeLabel;
+    juce::Label carrierBendModeLabel;
+    juce::Label carrierBendAmountLabel;
+    juce::Label carrierBendThresholdLabel;
 
     // Generators A and B (Partials, Spread, FM Freq, FM Depth, PD Amount, Detune, Smooth)
     static constexpr int knobCount = 7;
@@ -106,6 +112,10 @@ private:
     std::unique_ptr<SliderAttachment> ratioAttachment;
     std::unique_ptr<SliderAttachment> glideAttachment;
     std::unique_ptr<SliderAttachment> shapeAttachment;
+    std::unique_ptr<SliderAttachment> carrierBendAmountAttachment;
+    std::unique_ptr<SliderAttachment> carrierBendThresholdAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
+        carrierBendModeAttachment;
 
     std::unique_ptr<ButtonAttachment> pitchTrackingAttachment;
 

@@ -459,6 +459,26 @@ Ringmod2AudioProcessor::createParameterLayout()
         0.0f,
         juce::AudioParameterFloatAttributes().withLabel("ms")));
 
+    layout.add(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ "carrierBend", 1 },
+        "Carrier Bend",
+        juce::StringArray{ "Off", "Carrier Bend Up", "Carrier Bend Down" },
+        0));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "carrierBendAmount", 1 },
+        "Carrier Bend Amount",
+        juce::NormalisableRange<float>(0.0f, 24.0f, 0.1f),
+        12.0f,
+        juce::AudioParameterFloatAttributes().withLabel("st")));
+
+    layout.add(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ "carrierBendThreshold", 1 },
+        "Attack Threshold",
+        juce::NormalisableRange<float>(-60.0f, 0.0f, 0.1f),
+        -30.0f,
+        juce::AudioParameterFloatAttributes().withLabel("dBFS")));
+
     juce::NormalisableRange<float> fmRange(1.0f, 5000.0f, 0.1f);
     fmRange.setSkewForCentre(200.0f);
 
@@ -846,6 +866,30 @@ void Ringmod2AudioProcessor::processBlock(
     const bool pitchTracking =
         parameters.getRawParameterValue("pitchTracking")->load() > 0.5f;
 
+    const int bendMode = juce::roundToInt(
+        parameters.getRawParameterValue("carrierBend")->load());
+    const float bendAmount =
+        parameters.getRawParameterValue("carrierBendAmount")->load();
+    const float attackThresholdDb =
+        parameters.getRawParameterValue("carrierBendThreshold")->load();
+    const float attackThresholdGain =
+        juce::Decibels::decibelsToGain(attackThresholdDb);
+    const float ratio =
+        parameters.getRawParameterValue("ratio")->load();
+
+    const float envelopeRelease = std::exp(
+        -1.0f / (0.050f * static_cast<float>(hostSampleRate)));
+    int bendStartOffset = -1;
+
+    if (bendMode == 0 || !pitchTracking)
+    {
+        bendPending = false;
+        bendHasStarted = false;
+        bendActive = false;
+        bendElapsedSamples = 0;
+        bendAttackArmed = true;
+    }
+
     const float* readCh0 = buffer.getReadPointer(0);
     const float* readCh1 = (numChannels == 2) ? buffer.getReadPointer(1) : nullptr;
 
@@ -855,6 +899,28 @@ void Ringmod2AudioProcessor::processBlock(
         const float monoInput = (readCh1 != nullptr)
             ? 0.5f * (readCh0[i] + readCh1[i])
             : readCh0[i];
+
+        // Peak envelope avoids re-arming at every waveform zero crossing.
+        inputEnvelope = juce::jmax(
+            std::abs(monoInput), inputEnvelope * envelopeRelease);
+
+        // Attack detection uses the dry input, before ring modulation.
+        // A new attack cancels the previous bend and waits for a fresh YIN result.
+        if (bendMode != 0 && pitchTracking)
+        {
+            if (inputEnvelope < attackThresholdGain)
+            {
+                bendAttackArmed = true;
+            }
+            else if (bendAttackArmed)
+            {
+                bendAttackArmed = false;
+                bendPending = true;
+                bendHasStarted = false;
+                bendActive = false;
+                bendElapsedSamples = 0;
+            }
+        }
 
         pitchBuffer[static_cast<size_t>(pitchWritePosition)] = monoInput;
 
@@ -902,7 +968,13 @@ void Ringmod2AudioProcessor::processBlock(
 
             if (detectedFrequency > 0.0f)
             {
-                if (smoothedFrequency <= 0.0f || glideMs <= 0.0f)
+                if (bendMode != 0)
+                {
+                    // Carrier Bend starts from the fresh detected note;
+                    // normal pitch-tracking glide must not delay the attack.
+                    smoothedFrequency = detectedFrequency;
+                }
+                else if (smoothedFrequency <= 0.0f || glideMs <= 0.0f)
                 {
                     smoothedFrequency = detectedFrequency;
                 }
@@ -918,15 +990,43 @@ void Ringmod2AudioProcessor::processBlock(
                     smoothedFrequency += alpha
                         * (detectedFrequency - smoothedFrequency);
                 }
+
+                if (bendPending && bendMode != 0)
+                {
+                    bendStartHz = juce::jlimit(
+                        20.0f, 5000.0f, detectedFrequency * ratio);
+
+                    const float bendRatio = std::pow(
+                        2.0f, bendAmount / 12.0f);
+
+                    bendTargetHz = juce::jlimit(
+                        20.0f, 5000.0f,
+                        bendMode == 1
+                            ? bendStartHz * bendRatio
+                            : bendStartHz / bendRatio);
+
+                    bendDurationSamples = static_cast<int64_t>(
+                        std::round(glideMs * 0.001
+                            * hostSampleRate));
+
+                    bendElapsedSamples = 0;
+                    bendStepRatio = bendDurationSamples > 0
+                        ? std::pow(
+                            bendTargetHz / bendStartHz,
+                            1.0f / static_cast<float>(bendDurationSamples))
+                        : 1.0f;
+
+                    bendHasStarted = true;
+                    bendActive = bendDurationSamples > 0;
+                    bendPending = false;
+                    bendStartOffset = i;
+                }
             }
         }
     }
 
     const float manualFrequency =
         parameters.getRawParameterValue("frequency")->load();
-
-    const float ratio =
-        parameters.getRawParameterValue("ratio")->load();
 
     const float targetShape =
         parameters.getRawParameterValue("shape")->load() * 0.01f;
@@ -1012,9 +1112,62 @@ void Ringmod2AudioProcessor::processBlock(
         float previousInput = state.previousInput;
         float previousOutput = state.previousOutput;
 
+        // Both channels derive the same carrier trajectory from shared state.
+        float bendFrequency = bendStartHz;
+        int64_t localBendElapsed = bendElapsedSamples;
+
+        if (bendActive && bendStartOffset < 0 && bendDurationSamples > 0)
+        {
+            bendFrequency = bendStartHz * std::pow(
+                bendStepRatio, static_cast<float>(bendElapsedSamples));
+        }
+        else if (bendStartOffset >= 0)
+        {
+            localBendElapsed = 0;
+        }
+
         for (int i = 0; i < numSamples; ++i)
         {
-            increment += k * (targetIncrement - increment);
+            if (bendMode != 0 && bendHasStarted)
+            {
+                const bool beforeNewBend = bendStartOffset >= 0
+                    && i < bendStartOffset;
+
+                if (beforeNewBend)
+                {
+                    increment += k * (targetIncrement - increment);
+                }
+                else if (!bendActive)
+                {
+                    increment = bendTargetHz
+                        * twoTo32 / static_cast<float>(hostSampleRate);
+                }
+                else
+                {
+                    if (bendStartOffset >= 0 && i == bendStartOffset)
+                    {
+                        bendFrequency = bendStartHz;
+                        localBendElapsed = 0;
+                    }
+
+                    if (localBendElapsed >= bendDurationSamples)
+                        bendFrequency = bendTargetHz;
+
+                    increment = bendFrequency
+                        * twoTo32 / static_cast<float>(hostSampleRate);
+
+                    if (localBendElapsed < bendDurationSamples)
+                    {
+                        bendFrequency *= bendStepRatio;
+                        ++localBendElapsed;
+                    }
+                }
+            }
+            else
+            {
+                increment += k * (targetIncrement - increment);
+            }
+
             mix += k * (targetMix - mix);
             gain += k * (targetGain - gain);
 
@@ -1121,6 +1274,21 @@ void Ringmod2AudioProcessor::processBlock(
         state.gain = gain;
         state.previousInput = previousInput;
         state.previousOutput = flushState(previousOutput);
+    }
+
+    if (bendActive)
+    {
+        const int64_t samplesElapsedThisBlock = bendStartOffset >= 0
+            ? static_cast<int64_t>(juce::jmax(0, numSamples - bendStartOffset))
+            : static_cast<int64_t>(numSamples);
+
+        bendElapsedSamples += samplesElapsedThisBlock;
+
+        if (bendElapsedSamples >= bendDurationSamples)
+        {
+            bendElapsedSamples = bendDurationSamples;
+            bendActive = false;
+        }
     }
 
     // Keep oscillator phase coherent between left and right channels.

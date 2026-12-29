@@ -103,6 +103,21 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupSlider(ratioSlider);
     setupSlider(glideSlider);
     setupSlider(shapeSlider);
+    setupSlider(carrierBendAmountSlider);
+    setupSlider(carrierBendThresholdSlider);
+
+    carrierBendAmountSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    carrierBendAmountSlider.setTextBoxStyle(
+        juce::Slider::TextBoxRight, false, 58, 22);
+    carrierBendThresholdSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    carrierBendThresholdSlider.setTextBoxStyle(
+        juce::Slider::TextBoxRight, false, 58, 22);
+
+    carrierBendModeSelector.addItem("OFF", 1);
+    carrierBendModeSelector.addItem("CARRIER BEND UP", 2);
+    carrierBendModeSelector.addItem("CARRIER BEND DOWN", 3);
+    carrierBendModeSelector.setJustificationType(
+        juce::Justification::centred);
 
     for (int slot = 0; slot < 2; ++slot)
     {
@@ -125,6 +140,8 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     levelSlider.setTextValueSuffix(" dB");
     shapeSlider.setTextValueSuffix(" %");
     glideSlider.setTextValueSuffix(" ms");
+    carrierBendAmountSlider.setTextValueSuffix(" st");
+    carrierBendThresholdSlider.setTextValueSuffix(" dBFS");
 
     shapeSlider.setRange(0.0, 100.0, 0.1);
 
@@ -146,6 +163,9 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupLabel(ratioLabel, "RATIO");
     setupLabel(glideLabel, "GLIDE");
     setupLabel(shapeLabel, "SHAPE");
+    setupLabel(carrierBendModeLabel, "CARRIER BEND");
+    setupLabel(carrierBendAmountLabel, "AMOUNT");
+    setupLabel(carrierBendThresholdLabel, "ATTACK THRESHOLD");
 
     // Musical ratio presets
     static const char* presetNames[] =
@@ -210,6 +230,9 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     addAndMakeVisible(ratioWarningLabel);
     addAndMakeVisible(glideSlider);
     addAndMakeVisible(shapeSlider);
+    addAndMakeVisible(carrierBendModeSelector);
+    addAndMakeVisible(carrierBendAmountSlider);
+    addAndMakeVisible(carrierBendThresholdSlider);
 
     addAndMakeVisible(frequencyLabel);
     addAndMakeVisible(mixLabel);
@@ -217,6 +240,9 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     addAndMakeVisible(ratioLabel);
     addAndMakeVisible(glideLabel);
     addAndMakeVisible(shapeLabel);
+    addAndMakeVisible(carrierBendModeLabel);
+    addAndMakeVisible(carrierBendAmountLabel);
+    addAndMakeVisible(carrierBendThresholdLabel);
 
     addAndMakeVisible(pitchTrackingButton);
     addAndMakeVisible(waveformDisplay);
@@ -258,6 +284,18 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     shapeAttachment =
         std::make_unique<SliderAttachment>(
             audioProcessor.parameters, "shape", shapeSlider);
+
+    carrierBendModeAttachment =
+        std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
+            audioProcessor.parameters, "carrierBend", carrierBendModeSelector);
+
+    carrierBendAmountAttachment =
+        std::make_unique<SliderAttachment>(
+            audioProcessor.parameters, "carrierBendAmount", carrierBendAmountSlider);
+
+    carrierBendThresholdAttachment =
+        std::make_unique<SliderAttachment>(
+            audioProcessor.parameters, "carrierBendThreshold", carrierBendThresholdSlider);
 
     pitchTrackingAttachment =
         std::make_unique<ButtonAttachment>(
@@ -365,7 +403,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
 
     startTimerHz(10);
 
-    setSize(760, 630);
+    setSize(760, 680);
 }
 
 //==============================================================================
@@ -444,6 +482,32 @@ void Ringmod2AudioProcessorEditor::timerCallback()
     const bool trackingEnabled =
         audioProcessor.parameters
         .getRawParameterValue("pitchTracking")->load() > 0.5f;
+
+    const int bendMode = juce::roundToInt(
+        audioProcessor.parameters.getRawParameterValue("carrierBend")->load());
+    const bool bendEnabled = bendMode != 0;
+
+    carrierBendModeSelector.setEnabled(trackingEnabled);
+    carrierBendAmountSlider.setEnabled(trackingEnabled && bendEnabled);
+    carrierBendThresholdSlider.setEnabled(trackingEnabled && bendEnabled);
+    carrierBendModeLabel.setColour(
+        juce::Label::textColourId,
+        trackingEnabled ? juce::Colour(textColour) : juce::Colour(inactiveColour));
+    carrierBendAmountLabel.setColour(
+        juce::Label::textColourId,
+        trackingEnabled && bendEnabled
+            ? juce::Colour(textColour) : juce::Colour(inactiveColour));
+    carrierBendThresholdLabel.setColour(
+        juce::Label::textColourId,
+        trackingEnabled && bendEnabled
+            ? juce::Colour(textColour) : juce::Colour(inactiveColour));
+    carrierBendAmountSlider.setAlpha(
+        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
+    carrierBendThresholdSlider.setAlpha(
+        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
+    glideLabel.setText(
+        bendEnabled ? "GLIDE / TIME" : "GLIDE",
+        juce::dontSendNotification);
 
     // Manual frequency: disabled while pitch tracking is active
     frequencySlider.setEnabled(!trackingEnabled);
@@ -682,19 +746,27 @@ void Ringmod2AudioProcessorEditor::resized()
     glideSlider.setBounds(
         width * 4 + 10, top + 25, width - 20, 140);
 
+    // Carrier Bend controls
+    carrierBendModeLabel.setBounds(10, 310, 240, 20);
+    carrierBendModeSelector.setBounds(10, 332, 240, 28);
+    carrierBendAmountLabel.setBounds(260, 310, 240, 20);
+    carrierBendAmountSlider.setBounds(260, 330, 240, 34);
+    carrierBendThresholdLabel.setBounds(510, 310, 240, 20);
+    carrierBendThresholdSlider.setBounds(510, 330, 240, 34);
+
     // Second row: generators side by side
     for (int slot = 0; slot < 2; ++slot)
     {
         generators[static_cast<size_t>(slot)].area = juce::Rectangle<int>(
-            10 + slot * 375, 310, 365, 180);
+            10 + slot * 375, 380, 365, 165);
         layoutGenerator(slot);
     }
 
     // Third row: shape and preview
-    shapeLabel.setBounds(10, 500, width, 22);
-    shapeSlider.setBounds(20, 522, width - 20, 100);
+    shapeLabel.setBounds(10, 555, width, 22);
+    shapeSlider.setBounds(20, 577, width - 20, 90);
     waveformDisplay.setBounds(
-        width + 20, 505, getWidth() - width - 30, 115);
+        width + 20, 560, getWidth() - width - 30, 105);
 }
 
 //==============================================================================
