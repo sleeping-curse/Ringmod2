@@ -48,7 +48,6 @@ Triangle, Square and Sawtooth each have a dedicated **Smooth** control. Smoothin
 - With tracking disabled, the carrier frequency is set manually from 20 to 5000 Hz.
 - **Ratio** scales the detected pitch to set the carrier frequency.
 - Musical interval presets are available, alongside continuous ratio adjustment.
-- **Glide** controls the transition time for tracked frequency changes.
 
 If no reliable pitch is detected, the processor falls back to the manual Frequency setting.
 
@@ -84,7 +83,6 @@ The **Guitar Fade Out** control adjusts the reduction of the dry guitar signal d
 | Level | -12 to +12 dB | 0 dB |
 | Pitch Tracking | On / Off | On |
 | Ratio | 0.05–2.5 | 0.5 |
-| Glide | 0–500 ms | 0 ms |
 | Carrier Bend | Down / Off / Up | Off |
 | Bend Amount | 0–36 semitones | 12 st |
 | Attack Threshold | -60–0 dBFS | -30 dBFS |
