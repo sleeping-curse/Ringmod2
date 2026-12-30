@@ -141,7 +141,7 @@ private:
     int pitchSamplesSinceAnalysis = 0;
 
     float detectedFrequency = 0.0f;
-    float smoothedFrequency = 0.0f;
+    float trackedFrequency = 0.0f;
 
     // Input signal detection and lock-free level meter.
     float inputEnvelope = 0.0f;
