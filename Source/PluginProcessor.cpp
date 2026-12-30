@@ -789,8 +789,6 @@ void Ringmod2AudioProcessor::prepareToPlay(
 
     fadeStep = 1.0f / (0.010f * static_cast<float>(hostSampleRate));
 
-    inputEnvelope = 0.0f;
-    inputLevelDb.store(-60.0f, std::memory_order_relaxed);
 
     for (auto& state : channelState)
     {
@@ -845,8 +843,6 @@ void Ringmod2AudioProcessor::processBlock(
 
     const float ratio =
         parameters.getRawParameterValue("ratio")->load();
-    const float envelopeRelease = std::exp(
-        -1.0f / (0.050f * static_cast<float>(hostSampleRate)));
     const float* readCh0 = buffer.getReadPointer(0);
     const float* readCh1 = (numChannels == 2) ? buffer.getReadPointer(1) : nullptr;
 
@@ -856,10 +852,6 @@ void Ringmod2AudioProcessor::processBlock(
         const float monoInput = (readCh1 != nullptr)
             ? 0.5f * (readCh0[i] + readCh1[i])
             : readCh0[i];
-
-        // Peak envelope avoids re-arming at every waveform zero crossing.
-        inputEnvelope = juce::jmax(
-            std::abs(monoInput), inputEnvelope * envelopeRelease);
 
         pitchBuffer[static_cast<size_t>(pitchWritePosition)] = monoInput;
 
@@ -913,12 +905,6 @@ void Ringmod2AudioProcessor::processBlock(
             }
         }
     }
-
-    const float inputLevel = juce::Decibels::gainToDecibels(
-        inputEnvelope, -60.0f);
-    inputLevelDb.store(
-        juce::jlimit(-60.0f, 0.0f, inputLevel),
-        std::memory_order_relaxed);
 
     const float manualFrequency =
         parameters.getRawParameterValue("frequency")->load();
