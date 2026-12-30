@@ -9,18 +9,22 @@ The project is open source and released under the GNU Affero General Public Lice
 
 ## Download
 
-The latest release is **[Ringmod2 v1.5.0](https://github.com/sleeping-curse/Ringmod2/releases/tag/v1.5.0)**.
+The latest release is **[Ringmod2 v1.6.0](https://github.com/sleeping-curse/Ringmod2/releases/tag/v1.6.0)**.
 
 - Windows x64
 - VST3
-- Download the `Ringmod2-v1.5.0-Windows-x64.zip` archive from the [Releases page](https://github.com/sleeping-curse/Ringmod2/releases).
+- Download the `Ringmod2-v1.6.0-Windows-x64.zip` archive from the [Releases page](https://github.com/sleeping-curse/Ringmod2/releases).
 
 ### Installation
 
 1. Download and extract the ZIP archive.
 2. Copy the complete `Ringmod2.vst3` folder into your system VST3 directory, usually:
-   `C:\Program Files\Common Files\VST3\`
+   `C:\\Program Files\\Common Files\\VST3\\`
 3. Rescan plugins in your DAW if necessary.
+
+## Related project
+
+The former **Carrier Bend** feature has been retired from Ringmod2 following the development of **[Laser Bend](https://github.com/sleeping-curse/LaserBend)**, a dedicated plugin that takes over its role.
 
 ## Features
 
