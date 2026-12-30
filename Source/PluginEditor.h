@@ -31,7 +31,6 @@ private:
     juce::Slider mixSlider;
     juce::Slider levelSlider;
     juce::Slider ratioSlider;
-    juce::Slider glideSlider;
     juce::Slider shapeSlider;
 
     juce::ComboBox ratioPresets;
@@ -47,7 +46,6 @@ private:
     juce::Label mixLabel;
     juce::Label levelLabel;
     juce::Label ratioLabel;
-    juce::Label glideLabel;
     juce::Label shapeLabel;
 
     // Generators A and B (Partials, Spread, FM Freq, FM Depth, PD Amount, Detune, Smooth)
@@ -104,7 +102,6 @@ private:
     std::unique_ptr<SliderAttachment> mixAttachment;
     std::unique_ptr<SliderAttachment> levelAttachment;
     std::unique_ptr<SliderAttachment> ratioAttachment;
-    std::unique_ptr<SliderAttachment> glideAttachment;
     std::unique_ptr<SliderAttachment> shapeAttachment;
 
     std::unique_ptr<ButtonAttachment> pitchTrackingAttachment;
