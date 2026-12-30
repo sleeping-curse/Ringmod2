@@ -65,11 +65,6 @@ public:
     // slot: 0 = A, 1 = B. Lock-free and allocation-free.
     GeneratorSettings getGeneratorSettings(int slot) const;
 
-    float getInputLevelDb() const noexcept
-    {
-        return inputLevelDb.load(std::memory_order_relaxed);
-    }
-
     // Deterministic waveform for the editor preview (not used by the audio path).
     static float previewSample(const GeneratorSettings& settings,
         double cycles, double carrierHz);
@@ -143,9 +138,6 @@ private:
     float detectedFrequency = 0.0f;
     float trackedFrequency = 0.0f;
 
-    // Input signal detection and lock-free level meter.
-    float inputEnvelope = 0.0f;
-    std::atomic<float> inputLevelDb{ -60.0f };
     bool inputIsActive = false;
 
     std::array<ChannelState, 2> channelState{};
