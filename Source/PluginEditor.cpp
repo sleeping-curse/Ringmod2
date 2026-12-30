@@ -70,62 +70,6 @@ void PitchTrackingToggleButton::paintButton(
         juce::Justification::centred);
 }
 
-void CarrierBendSwitch::mouseDown(const juce::MouseEvent& event)
-{
-    selectPositionFromX(event.x);
-}
-
-void CarrierBendSwitch::mouseDrag(const juce::MouseEvent& event)
-{
-    selectPositionFromX(event.x);
-}
-
-void CarrierBendSwitch::selectPositionFromX(int x)
-{
-    if (getWidth() <= 0)
-        return;
-
-    // Visual order: DOWN (2), OFF (0), UP (1).
-    const int position = juce::jlimit(0, 2, (x * 3) / getWidth());
-    static constexpr int parameterValues[] = { 2, 0, 1 };
-    setValue(static_cast<double>(parameterValues[position]),
-        juce::sendNotificationSync);
-}
-
-void CarrierBendSwitch::paint(juce::Graphics& g)
-{
-    auto bounds = getLocalBounds().toFloat();
-    constexpr float gap = 3.0f;
-    const float segmentWidth = (bounds.getWidth() - 2.0f * gap) / 3.0f;
-    const int selected = juce::jlimit(0, 2, juce::roundToInt(getValue()));
-    static const char* labels[] = { "DOWN", "OFF", "UP" };
-    static constexpr int parameterValues[] = { 2, 0, 1 };
-
-    for (int i = 0; i < 3; ++i)
-    {
-        auto segment = juce::Rectangle<float>(
-            bounds.getX() + i * (segmentWidth + gap),
-            bounds.getY(), segmentWidth, bounds.getHeight());
-
-        const bool active = parameterValues[i] == selected;
-        const bool isOff = i == 1;
-
-        g.setColour(isOff
-            ? (active ? juce::Colour(0xff842f35) : juce::Colour(0xff48272b))
-            : (active ? juce::Colour(0xff244e40) : juce::Colour(0xff293237)));
-        g.fillRoundedRectangle(segment, 5.0f);
-
-        g.setColour(isOff
-            ? (active ? juce::Colour(0xffff777f) : juce::Colour(0xffb85b63))
-            : (active ? juce::Colour(0xff65d6a5) : juce::Colour(0xff626b70)));
-        g.drawRoundedRectangle(segment, 5.0f, active ? 2.0f : 1.0f);
-
-        g.setFont(juce::Font(juce::FontOptions(12.0f).withStyle("Bold")));
-        g.drawFittedText(labels[i], segment.toNearestInt(),
-            juce::Justification::centred, 1);
-    }
-}
-
 //==============================================================================
 Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     Ringmod2AudioProcessor& p)
@@ -158,32 +102,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupSlider(levelSlider);
     setupSlider(ratioSlider);
     setupSlider(glideSlider);
-    setupSlider(bendTimeSlider);
-    setupSlider(guitarFadeOutSlider);
-    setupSlider(guitarFadeOutTimeSlider);
     setupSlider(shapeSlider);
-    setupSlider(carrierBendAmountSlider);
-    setupSlider(carrierBendThresholdSlider);
-
-    carrierBendAmountSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    carrierBendAmountSlider.setTextBoxStyle(
-        juce::Slider::TextBoxRight, false, 58, 22);
-    carrierBendThresholdSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    carrierBendThresholdSlider.setTextBoxStyle(
-        juce::Slider::TextBoxRight, false, 58, 22);
-    bendTimeSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    bendTimeSlider.setTextBoxStyle(
-        juce::Slider::TextBoxRight, false, 58, 22);
-    guitarFadeOutSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    guitarFadeOutSlider.setTextBoxStyle(
-        juce::Slider::TextBoxRight, false, 52, 22);
-    guitarFadeOutTimeSlider.setSliderStyle(juce::Slider::LinearHorizontal);
-    guitarFadeOutTimeSlider.setTextBoxStyle(
-        juce::Slider::TextBoxRight, false, 58, 22);
-
-    carrierBendModeSelector.setSliderStyle(juce::Slider::LinearHorizontal);
-    carrierBendModeSelector.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-    carrierBendModeSelector.setRange(0.0, 2.0, 1.0);
 
     for (int slot = 0; slot < 2; ++slot)
     {
@@ -206,11 +125,6 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     levelSlider.setTextValueSuffix(" dB");
     shapeSlider.setTextValueSuffix(" %");
     glideSlider.setTextValueSuffix(" ms");
-    bendTimeSlider.setTextValueSuffix(" ms");
-    guitarFadeOutSlider.setTextValueSuffix(" %");
-    guitarFadeOutTimeSlider.setTextValueSuffix(" ms");
-    carrierBendAmountSlider.setTextValueSuffix(" st");
-    carrierBendThresholdSlider.setTextValueSuffix(" dBFS");
 
     shapeSlider.setRange(0.0, 100.0, 0.1);
 
@@ -231,14 +145,7 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupLabel(levelLabel, "LEVEL");
     setupLabel(ratioLabel, "RATIO");
     setupLabel(glideLabel, "GLIDE");
-    setupLabel(bendTimeLabel, "BEND TIME");
     setupLabel(shapeLabel, "SHAPE");
-    setupLabel(carrierBendModeLabel, "MODE");
-    setupLabel(carrierBendSectionTitle, "CARRIER BEND");
-    setupLabel(guitarFadeOutLabel, "GUITAR FADE OUT");
-    setupLabel(guitarFadeOutTimeLabel, "FADE OUT TIME");
-    setupLabel(carrierBendAmountLabel, "AMOUNT");
-    setupLabel(carrierBendThresholdLabel, "ATTACK THRESHOLD");
 
     // Musical ratio presets
     static const char* presetNames[] =
@@ -302,28 +209,14 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     addAndMakeVisible(ratioIntervalLabel);
     addAndMakeVisible(ratioWarningLabel);
     addAndMakeVisible(glideSlider);
-    addAndMakeVisible(bendTimeSlider);
-    addAndMakeVisible(guitarFadeOutSlider);
-    addAndMakeVisible(guitarFadeOutTimeSlider);
     addAndMakeVisible(shapeSlider);
-    addAndMakeVisible(carrierBendModeSelector);
-    addAndMakeVisible(carrierBendAmountSlider);
-    addAndMakeVisible(carrierBendThresholdSlider);
-    addAndMakeVisible(inputLevelMeter);
 
     addAndMakeVisible(frequencyLabel);
     addAndMakeVisible(mixLabel);
     addAndMakeVisible(levelLabel);
     addAndMakeVisible(ratioLabel);
     addAndMakeVisible(glideLabel);
-    addAndMakeVisible(bendTimeLabel);
     addAndMakeVisible(shapeLabel);
-    addAndMakeVisible(carrierBendModeLabel);
-    addAndMakeVisible(carrierBendSectionTitle);
-    addAndMakeVisible(guitarFadeOutLabel);
-    addAndMakeVisible(guitarFadeOutTimeLabel);
-    addAndMakeVisible(carrierBendAmountLabel);
-    addAndMakeVisible(carrierBendThresholdLabel);
 
     addAndMakeVisible(pitchTrackingButton);
     addAndMakeVisible(waveformDisplay);
@@ -362,33 +255,9 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
         std::make_unique<SliderAttachment>(
             audioProcessor.parameters, "glide", glideSlider);
 
-    bendTimeAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters, "carrierBendTime", bendTimeSlider);
-
-    guitarFadeOutAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters, "guitarFadeOut", guitarFadeOutSlider);
-
-    guitarFadeOutTimeAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters, "guitarFadeOutTime", guitarFadeOutTimeSlider);
-
     shapeAttachment =
         std::make_unique<SliderAttachment>(
             audioProcessor.parameters, "shape", shapeSlider);
-
-    carrierBendModeAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters, "carrierBend", carrierBendModeSelector);
-
-    carrierBendAmountAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters, "carrierBendAmount", carrierBendAmountSlider);
-
-    carrierBendThresholdAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters, "carrierBendThreshold", carrierBendThresholdSlider);
 
     pitchTrackingAttachment =
         std::make_unique<ButtonAttachment>(
@@ -496,58 +365,13 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
 
     startTimerHz(10);
 
-    setSize(760, 830);
+    setSize(760, 625);
 }
 
 //==============================================================================
 Ringmod2AudioProcessorEditor::~Ringmod2AudioProcessorEditor()
 {
     stopTimer();
-}
-
-void InputLevelMeter::setLevels(float newInputDb, float newThresholdDb)
-{
-    newInputDb = juce::jlimit(-60.0f, 0.0f, newInputDb);
-    newThresholdDb = juce::jlimit(-60.0f, 0.0f, newThresholdDb);
-
-    if (std::abs(inputDb - newInputDb) < 0.2f
-        && std::abs(thresholdDb - newThresholdDb) < 0.05f)
-        return;
-
-    inputDb = newInputDb;
-    thresholdDb = newThresholdDb;
-    repaint();
-}
-
-void InputLevelMeter::paint(juce::Graphics& g)
-{
-    auto bounds = getLocalBounds().toFloat();
-    auto bar = bounds.removeFromTop(12.0f).reduced(1.0f, 1.0f);
-
-    g.setColour(juce::Colour(0xff343b40));
-    g.fillRoundedRectangle(bar, 3.0f);
-
-    const float levelPosition =
-        juce::jmap(inputDb, -60.0f, 0.0f, 0.0f, bar.getWidth());
-    auto fill = bar.withWidth(juce::jlimit(0.0f, bar.getWidth(), levelPosition));
-
-    g.setColour(juce::Colour(accentColour));
-    g.fillRoundedRectangle(fill, 3.0f);
-
-    const float thresholdX = bar.getX()
-        + juce::jmap(thresholdDb, -60.0f, 0.0f, 0.0f, bar.getWidth());
-
-    g.setColour(juce::Colour(0xffffb347));
-    g.drawLine(thresholdX, bar.getY() - 2.0f,
-        thresholdX, bar.getBottom() + 2.0f, 2.0f);
-
-    g.setFont(juce::Font(juce::FontOptions(10.0f)));
-    g.setColour(juce::Colour(textColour));
-    g.drawText(juce::String(inputDb, 1) + " dBFS",
-        getLocalBounds().withTop(14), juce::Justification::centredLeft);
-    g.setColour(juce::Colour(0xffffb347));
-    g.drawText("THR " + juce::String(thresholdDb, 1),
-        getLocalBounds().withTop(14), juce::Justification::centredRight);
 }
 
 void Ringmod2AudioProcessorEditor::updateFrequencyNoteLabel()
@@ -621,50 +445,6 @@ void Ringmod2AudioProcessorEditor::timerCallback()
         audioProcessor.parameters
         .getRawParameterValue("pitchTracking")->load() > 0.5f;
 
-    const int bendMode = juce::roundToInt(
-        audioProcessor.parameters.getRawParameterValue("carrierBend")->load());
-    const bool bendEnabled = bendMode != 0;
-
-    carrierBendModeSelector.setEnabled(trackingEnabled);
-    carrierBendAmountSlider.setEnabled(trackingEnabled && bendEnabled);
-    // Attack Threshold is only relevant while Carrier Bend is active.
-    carrierBendThresholdSlider.setEnabled(trackingEnabled && bendEnabled);
-    carrierBendModeLabel.setColour(
-        juce::Label::textColourId,
-        trackingEnabled ? juce::Colour(textColour) : juce::Colour(inactiveColour));
-    carrierBendAmountLabel.setColour(
-        juce::Label::textColourId,
-        trackingEnabled && bendEnabled
-            ? juce::Colour(textColour) : juce::Colour(inactiveColour));
-    carrierBendThresholdLabel.setColour(
-        juce::Label::textColourId,
-        trackingEnabled && bendEnabled
-            ? juce::Colour(textColour) : juce::Colour(inactiveColour));
-    carrierBendAmountSlider.setAlpha(
-        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
-    carrierBendThresholdSlider.setAlpha(
-        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
-    bendTimeSlider.setEnabled(trackingEnabled && bendEnabled);
-    bendTimeLabel.setColour(
-        juce::Label::textColourId,
-        trackingEnabled && bendEnabled
-            ? juce::Colour(textColour) : juce::Colour(inactiveColour));
-    bendTimeSlider.setAlpha(
-        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
-
-    guitarFadeOutSlider.setEnabled(trackingEnabled && bendEnabled);
-    guitarFadeOutTimeSlider.setEnabled(trackingEnabled && bendEnabled);
-    const auto fadeControlColour = trackingEnabled && bendEnabled
-        ? juce::Colour(textColour) : juce::Colour(inactiveColour);
-    guitarFadeOutLabel.setColour(
-        juce::Label::textColourId, fadeControlColour);
-    guitarFadeOutTimeLabel.setColour(
-        juce::Label::textColourId, fadeControlColour);
-    guitarFadeOutSlider.setAlpha(
-        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
-    guitarFadeOutTimeSlider.setAlpha(
-        trackingEnabled && bendEnabled ? 1.0f : 0.4f);
-
     // Manual frequency: disabled while pitch tracking is active
     frequencySlider.setEnabled(!trackingEnabled);
     frequencyLabel.setColour(
@@ -703,10 +483,6 @@ void Ringmod2AudioProcessorEditor::timerCallback()
     glideLabel.setColour(
         juce::Label::textColourId, trackingColour);
     glideSlider.setAlpha(trackingEnabled ? 1.0f : 0.4f);
-
-    inputLevelMeter.setLevels(
-        audioProcessor.getInputLevelDb(),
-        static_cast<float>(carrierBendThresholdSlider.getValue()));
 
     updateWaveform();
 }
@@ -872,11 +648,6 @@ void Ringmod2AudioProcessorEditor::paint(juce::Graphics& g)
             static_cast<float>(getWidth() - 10), 135.0f),
         8.0f, 1.2f);
 
-    // Carrier Bend section, moved to the bottom.
-    g.drawRoundedRectangle(
-        juce::Rectangle<float>(5.0f, 620.0f,
-            static_cast<float>(getWidth() - 10), 195.0f),
-        8.0f, 1.2f);
 }
 
 //==============================================================================
@@ -930,29 +701,6 @@ void Ringmod2AudioProcessorEditor::resized()
     waveformDisplay.setBounds(
         165, 490, getWidth() - 185, 105);
 
-    // Carrier Bend section at the bottom.
-    carrierBendSectionTitle.setBounds(0, 632, getWidth(), 22);
-
-    // Four evenly spaced control groups, centred within the section.
-    constexpr int groupY = 660;
-    constexpr int labelHeight = 20;
-
-    carrierBendModeLabel.setBounds(25, groupY, 160, labelHeight);
-    carrierBendModeSelector.setBounds(25, groupY + 23, 160, 30);
-    carrierBendAmountLabel.setBounds(25, groupY + 59, 160, labelHeight);
-    carrierBendAmountSlider.setBounds(25, groupY + 81, 160, 22);
-
-    carrierBendThresholdLabel.setBounds(205, groupY, 165, labelHeight);
-    carrierBendThresholdSlider.setBounds(205, groupY + 23, 165, 34);
-    inputLevelMeter.setBounds(205, groupY + 60, 165, 34);
-
-    bendTimeLabel.setBounds(390, groupY, 165, labelHeight);
-    bendTimeSlider.setBounds(390, groupY + 23, 165, 34);
-
-    guitarFadeOutLabel.setBounds(575, groupY, 160, labelHeight);
-    guitarFadeOutSlider.setBounds(575, groupY + 23, 160, 34);
-    guitarFadeOutTimeLabel.setBounds(575, groupY + 60, 160, labelHeight);
-    guitarFadeOutTimeSlider.setBounds(575, groupY + 82, 160, 22);
 }
 
 //==============================================================================
