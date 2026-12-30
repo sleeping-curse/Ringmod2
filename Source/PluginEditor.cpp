@@ -101,7 +101,6 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupSlider(mixSlider);
     setupSlider(levelSlider);
     setupSlider(ratioSlider);
-    setupSlider(glideSlider);
     setupSlider(shapeSlider);
 
     for (int slot = 0; slot < 2; ++slot)
@@ -124,7 +123,6 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     mixSlider.setTextValueSuffix(" %");
     levelSlider.setTextValueSuffix(" dB");
     shapeSlider.setTextValueSuffix(" %");
-    glideSlider.setTextValueSuffix(" ms");
 
     shapeSlider.setRange(0.0, 100.0, 0.1);
 
@@ -144,7 +142,6 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     setupLabel(mixLabel, "MIX");
     setupLabel(levelLabel, "LEVEL");
     setupLabel(ratioLabel, "RATIO");
-    setupLabel(glideLabel, "GLIDE");
     setupLabel(shapeLabel, "SHAPE");
 
     // Musical ratio presets
@@ -208,14 +205,12 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     addAndMakeVisible(ratioPresets);
     addAndMakeVisible(ratioIntervalLabel);
     addAndMakeVisible(ratioWarningLabel);
-    addAndMakeVisible(glideSlider);
     addAndMakeVisible(shapeSlider);
 
     addAndMakeVisible(frequencyLabel);
     addAndMakeVisible(mixLabel);
     addAndMakeVisible(levelLabel);
     addAndMakeVisible(ratioLabel);
-    addAndMakeVisible(glideLabel);
     addAndMakeVisible(shapeLabel);
 
     addAndMakeVisible(pitchTrackingButton);
@@ -250,10 +245,6 @@ Ringmod2AudioProcessorEditor::Ringmod2AudioProcessorEditor(
     ratioAttachment =
         std::make_unique<SliderAttachment>(
             audioProcessor.parameters, "ratio", ratioSlider);
-
-    glideAttachment =
-        std::make_unique<SliderAttachment>(
-            audioProcessor.parameters, "glide", glideSlider);
 
     shapeAttachment =
         std::make_unique<SliderAttachment>(
@@ -478,12 +469,6 @@ void Ringmod2AudioProcessorEditor::timerCallback()
     ratioSlider.setAlpha(trackingEnabled ? 1.0f : 0.4f);
     ratioPresets.setAlpha(trackingEnabled ? 1.0f : 0.4f);
 
-    // Glide remains pitch-tracking smoothing while tracking is active.
-    glideSlider.setEnabled(trackingEnabled);
-    glideLabel.setColour(
-        juce::Label::textColourId, trackingColour);
-    glideSlider.setAlpha(trackingEnabled ? 1.0f : 0.4f);
-
     updateWaveform();
 }
 
@@ -653,7 +638,7 @@ void Ringmod2AudioProcessorEditor::paint(juce::Graphics& g)
 //==============================================================================
 void Ringmod2AudioProcessorEditor::resized()
 {
-    const int width = getWidth() / 6;
+    const int width = getWidth() / 5;
     const int top = 85;
 
     // Main controls section.
@@ -661,9 +646,8 @@ void Ringmod2AudioProcessorEditor::resized()
     mixLabel.setBounds(width, top, width, 25);
     levelLabel.setBounds(width * 2, top, width, 25);
     ratioLabel.setBounds(width * 3, top, width, 25);
-    glideLabel.setBounds(width * 4, top, width, 25);
     pitchTrackingButton.setBounds(
-        width * 5 + 2, top + 45, width - 4, 105);
+        width * 4 + 2, top + 45, width - 4, 105);
 
     frequencySlider.setBounds(
         10, top + 25, width - 20, 100);
@@ -684,8 +668,6 @@ void Ringmod2AudioProcessorEditor::resized()
         width * 3 + 10, top + 155, width - 20, 28);
     ratioWarningLabel.setBounds(
         width * 3 + 5, top + 187, width - 10, 40);
-    glideSlider.setBounds(
-        width * 4 + 10, top + 25, width - 20, 140);
 
     // Generator A and B sections.
     for (int slot = 0; slot < 2; ++slot)
