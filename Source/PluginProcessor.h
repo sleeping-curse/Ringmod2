@@ -148,20 +148,6 @@ private:
     std::atomic<float> inputLevelDb{ -60.0f };
     bool inputIsActive = false;
 
-    // Carrier Bend state (shared by both stereo channels).
-    bool bendAttackArmed = true;
-    bool bendPending = false;
-    bool bendHasStarted = false;
-    bool bendActive = false;
-    float bendStartHz = 440.0f;
-    float bendTargetHz = 440.0f;
-    float bendStepRatio = 1.0f;
-    int64_t bendElapsedSamples = 0;
-    int64_t bendDurationSamples = 0;
-    int64_t guitarFadeElapsedSamples = 0;
-    float guitarFadeGain = 1.0f;
-    bool guitarFadeHasStarted = false;
-
     std::array<ChannelState, 2> channelState{};
 
     struct GeneratorPointers
