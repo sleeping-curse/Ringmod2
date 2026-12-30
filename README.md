@@ -2,11 +2,10 @@
 
 **A real-time, dual-generator ring modulator for guitar and other audio sources.**
 
-Ringmod2 is an audio effect by **Sleeping Curse FX**. It combines two independently configurable carrier generators, continuous waveform morphing, automatic pitch tracking and performance-oriented Carrier Bend controls.
+Ringmod2 is an audio effect by **Sleeping Curse FX**. It combines two independently configurable carrier generators, continuous waveform morphing, and automatic pitch tracking.
 
 The project is open source and released under the GNU Affero General Public License v3.0.
 
-<img width="758" height="830" alt="image" src="https://github.com/user-attachments/assets/c52e175a-adfc-4ab1-a8c6-7695106dc4bf" />
 
 ## Download
 
@@ -51,21 +50,6 @@ Triangle, Square and Sawtooth each have a dedicated **Smooth** control. Smoothin
 
 If no reliable pitch is detected, the processor falls back to the manual Frequency setting.
 
-### Carrier Bend
-
-Carrier Bend adds an attack-triggered upward or downward carrier pitch movement:
-
-- Three-position mode switch: **DOWN / OFF / UP**.
-- **Amount** sets the bend interval, from 0 to 36 semitones.
-- **Attack Threshold** sets the input level required to trigger the bend.
-- **Bend Time** sets the bend duration.
-
-The input level meter helps monitor the signal level used by the attack detector.
-
-### Guitar Fade Out
-
-The **Guitar Fade Out** control adjusts the reduction of the dry guitar signal during the bend, with a separate **Fade Out Time** control.
-
 ### Output
 
 - **Mix** controls the balance between dry input and processed signal.
@@ -83,12 +67,6 @@ The **Guitar Fade Out** control adjusts the reduction of the dry guitar signal d
 | Level | -12 to +12 dB | 0 dB |
 | Pitch Tracking | On / Off | On |
 | Ratio | 0.05–2.5 | 0.5 |
-| Carrier Bend | Down / Off / Up | Off |
-| Bend Amount | 0–36 semitones | 12 st |
-| Attack Threshold | -60–0 dBFS | -30 dBFS |
-| Bend Time | 0–2000 ms | 0 ms |
-| Guitar Fade Out | 0–100% | 0% |
-| Fade Out Time | 0–500 ms | 100 ms |
 
 ### Generator-specific controls
 
