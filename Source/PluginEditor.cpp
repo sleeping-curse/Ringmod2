@@ -478,7 +478,7 @@ void Ringmod2AudioProcessorEditor::timerCallback()
     ratioSlider.setAlpha(trackingEnabled ? 1.0f : 0.4f);
     ratioPresets.setAlpha(trackingEnabled ? 1.0f : 0.4f);
 
-    // Glide remains pitch-tracking smoothing in every Carrier Bend mode.
+    // Glide remains pitch-tracking smoothing while tracking is active.
     glideSlider.setEnabled(trackingEnabled);
     glideLabel.setColour(
         juce::Label::textColourId, trackingColour);
