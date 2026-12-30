@@ -504,13 +504,6 @@ Ringmod2AudioProcessor::createParameterLayout()
         ratioRange,
         0.5f));
 
-    layout.add(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ "glide", 1 },
-        "Glide",
-        juce::NormalisableRange<float>(0.0f, 500.0f, 1.0f),
-        0.0f,
-        juce::AudioParameterFloatAttributes().withLabel("ms")));
-
     layout.add(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ "carrierBend", 1 },
         "Carrier Bend",
@@ -900,8 +893,6 @@ void Ringmod2AudioProcessor::processBlock(
     if (numChannels <= 0 || numSamples <= 0)
         return;
 
-    const float glideMs =
-        parameters.getRawParameterValue("glide")->load();
     const float bendTimeMs =
         parameters.getRawParameterValue("carrierBendTime")->load();
 
@@ -1020,25 +1011,8 @@ void Ringmod2AudioProcessor::processBlock(
 
             if (detectedFrequency > 0.0f)
             {
-                if (smoothedFrequency <= 0.0f || glideMs <= 0.0f
-                    || (bendMode != 0 && bendPending))
-                {
-                    // A pending bend starts from the fresh note immediately.
-                    // Otherwise Glide keeps its normal pitch-smoothing role.
-                    smoothedFrequency = detectedFrequency;
-                }
-                else
-                {
-                    const float glideSeconds = glideMs * 0.001f;
-
-                    const float alpha = 1.0f - std::exp(
-                        -static_cast<float>(pitchHopSize)
-                        / (static_cast<float>(hostSampleRate)
-                            * glideSeconds));
-
-                    smoothedFrequency += alpha
-                        * (detectedFrequency - smoothedFrequency);
-                }
+                // Keep the last reliable YIN pitch; no additional smoothing.
+                trackedFrequency = detectedFrequency;
 
                 if (bendPending && bendMode != 0)
                 {
@@ -1115,9 +1089,9 @@ void Ringmod2AudioProcessor::processBlock(
 
     float frequency = manualFrequency;
 
-    if (pitchTracking && smoothedFrequency > 0.0f)
+    if (pitchTracking && trackedFrequency > 0.0f)
     {
-        frequency = smoothedFrequency * ratio;
+        frequency = trackedFrequency * ratio;
         frequency = juce::jlimit(20.0f, 5000.0f, frequency);
     }
 
@@ -1161,7 +1135,7 @@ void Ringmod2AudioProcessor::processBlock(
         }
 
         // Tracked pitch is applied immediately; manual frequency is smoothed.
-        if (pitchTracking && smoothedFrequency > 0.0f)
+        if (pitchTracking && trackedFrequency > 0.0f)
             state.increment = targetIncrement;
 
         float shape = state.shape;
